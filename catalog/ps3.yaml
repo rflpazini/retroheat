@@ -2071,30 +2071,70 @@ games:
   # pass with -audit before they are trusted.
   - id: uncharted-drakes-fortune-ps3
     title: "Uncharted: Drake's Fortune"
+    info:
+      developer: "Naughty Dog"
+      publisher: "Sony Interactive Entertainment"
+      year: 2007
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/5/5b/Uncharted_Drake%27s_Fortune.jpg"
+      about: "Uncharted: Drake's Fortune is a 2007 action-adventure game developed by Naughty Dog and published by Sony Computer Entertainment for the PlayStation 3."
+      about_url: "https://en.wikipedia.org/wiki/Uncharted:_Drake%27s_Fortune"
     shelf_only: true
     ebay:
       query: "Uncharted Drake's Fortune (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "dual pack", "uncharted 2", "uncharted 3", "among thieves", "drake's deception", "drakes deception", "golden abyss", "vita", "dvd"]
   - id: uncharted-2-among-thieves-ps3
     title: "Uncharted 2: Among Thieves"
+    info:
+      developer: "Naughty Dog"
+      publisher: "Sony Interactive Entertainment"
+      year: 2009
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/7/7b/Uncharted_2_box_artwork.jpg"
+      about: "Uncharted 2: Among Thieves is a 2009 action-adventure game developed by Naughty Dog and published by Sony Computer Entertainment for the PlayStation 3. It is the second game in the Uncharted series."
+      about_url: "https://en.wikipedia.org/wiki/Uncharted_2:_Among_Thieves"
     shelf_only: true
     ebay:
       query: "Uncharted 2 Among Thieves (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "dual pack", "drake's fortune", "drakes fortune", "drake's deception", "drakes deception", "golden abyss", "vita", "dvd"]
   - id: uncharted-3-drakes-deception-ps3
     title: "Uncharted 3: Drake's Deception"
+    info:
+      developer: "Naughty Dog"
+      publisher: "Sony Interactive Entertainment"
+      year: 2011
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/0/02/Uncharted_3_Boxart.jpg"
+      about: "Uncharted 3: Drake's Deception is a 2011 action-adventure game developed by Naughty Dog and published by Sony Computer Entertainment for the PlayStation 3. It is the third main entry in the Uncharted series."
+      about_url: "https://en.wikipedia.org/wiki/Uncharted_3:_Drake%27s_Deception"
     shelf_only: true
     ebay:
       query: "Uncharted 3 Drake's Deception (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "among thieves", "drake's fortune", "drakes fortune", "golden abyss", "vita", "dvd"]
   - id: god-of-war-iii-ps3
     title: "God of War III"
+    info:
+      developer: "Santa Monica Studio"
+      publisher: "Sony Interactive Entertainment"
+      year: 2010
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/8b/God_of_War_III_cover_art.jpg"
+      about: "God of War III is a 2010 action-adventure game developed by Santa Monica Studio and published by Sony Computer Entertainment. First released for the PlayStation 3 on March 16, 2010, it is the fifth installment in the God of War series, the eighth chronologically, the sequel to 2007's God of War II, and the first mainline title to be produced without the involvement of series creator David Jaffe."
+      about_url: "https://en.wikipedia.org/wiki/God_of_War_III"
     shelf_only: true
     ebay:
       query: "God of War (iii, 3) (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "remastered", "ascension", "collection", "saga", "origins", "chains of olympus", "ghost of sparta", "psp", "ragnarok"]
   - id: god-of-war-ascension-ps3
     title: "God of War: Ascension"
+    info:
+      developer: "Santa Monica Studio"
+      publisher: "Sony Interactive Entertainment"
+      year: 2013
+      genre: "Hack and slash"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/ba/God_of_War_Ascension.jpg"
+      about: "God of War: Ascension is a 2013 action-adventure game developed by Santa Monica Studio and published by Sony Computer Entertainment for the PlayStation 3. Released in March 2013, it is the seventh installment in the God of War series and the second chronologically."
+      about_url: "https://en.wikipedia.org/wiki/God_of_War:_Ascension"
     shelf_only: true
     ebay:
       query: "God of War Ascension (ps3, \"playstation 3\")"
@@ -2107,24 +2147,56 @@ games:
       negative: ["origins", "saga", "volume ii", "vol 2", "psp", "vita", "ps4", "playstation 4", "ascension"]
   - id: grand-theft-auto-iv-ps3
     title: "Grand Theft Auto IV"
+    info:
+      developer: "Rockstar North"
+      publisher: "Rockstar Games"
+      year: 2008
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/b7/Grand_Theft_Auto_IV_cover.jpg"
+      about: "Grand Theft Auto IV is a 2008 action-adventure game developed by Rockstar North and published by Rockstar Games. It is the sixth main entry in the Grand Theft Auto series, following 2004's Grand Theft Auto: San Andreas, and the eleventh entry overall."
+      about_url: "https://en.wikipedia.org/wiki/Grand_Theft_Auto_IV"
     shelf_only: true
     ebay:
       query: "(gta, \"grand theft auto\") (iv, 4) (ps3, \"playstation 3\")"
       negative: ["xbox", "pc", "ps4", "playstation 4", "ps5", "gta v", "gta 5", "five", "episodes from liberty city", "liberty city stories", "map only"]
   - id: the-last-of-us-ps3
     title: "The Last of Us"
+    info:
+      developer: "Naughty Dog"
+      publisher: "Sony Interactive Entertainment"
+      year: 2013
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/4/46/Video_Game_Cover_-_The_Last_of_Us.jpg"
+      about: "The Last of Us is a 2013 action-adventure game developed by Naughty Dog and published by Sony Computer Entertainment. Players control Joel, a smuggler tasked with escorting a teenage girl, Ellie, across a post-apocalyptic United States."
+      about_url: "https://en.wikipedia.org/wiki/The_Last_of_Us_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Last of Us (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "ps5", "remastered", "part ii", "part 2", "poster", "dvd", "shirt", "figure"]
   - id: heavy-rain-ps3
     title: "Heavy Rain"
+    info:
+      developer: "Quantic Dream"
+      publisher: "Sony Interactive Entertainment"
+      year: 2010
+      genre: "Interactive film"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/c/c1/Heavy_Rain_Cover_Art.jpg"
+      about: "Heavy Rain is a 2010 action-adventure video game developed by Quantic Dream and published by Sony Computer Entertainment. The game features four protagonists involved with the mystery of the Origami Killer, a serial killer who uses extended periods of rainfall to drown his victims."
+      about_url: "https://en.wikipedia.org/wiki/Heavy_Rain"
     shelf_only: true
     ebay:
       query: "Heavy Rain (ps3, \"playstation 3\")"
       negative: ["ps4", "playstation 4", "beyond", "detroit", "quantic dream collection", "pc"]
   - id: metal-gear-solid-4-guns-of-the-patriots-ps3
     title: "Metal Gear Solid 4: Guns of the Patriots"
+    info:
+      developer: "Kojima Productions"
+      publisher: "Konami"
+      year: 2008
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/4/4b/Mgs4us_cover_small.jpg"
+      about: "Metal Gear Solid 4: Guns of the Patriots is a 2008 action-adventure stealth game developed by Kojima Productions and published by Konami for the PlayStation 3. Directed, written, and designed by series creator Hideo Kojima, it is the sixth mainline Metal Gear game and a narrative sequel to Metal Gear Solid 2: Sons of Liberty (2001)."
+      about_url: "https://en.wikipedia.org/wiki/Metal_Gear_Solid_4:_Guns_of_the_Patriots"
     shelf_only: true
     ebay:
       query: "Metal Gear Solid 4 (ps3, \"playstation 3\")"
@@ -2137,30 +2209,70 @@ games:
       negative: ["xbox", "pc", "definitive", "shadow of the tomb raider", "survivor", "ps4"]
   - id: 007-quantum-of-solace-ps3
     title: "007: Quantum of Solace"
+    info:
+      developer: "Treyarch"
+      publisher: "Activision"
+      year: 2008
+      genre: "First-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/a/ab/Quantum_of_Solace_Cover_Art.PNG"
+      about: "007: Quantum of Solace is a 2008 shooter video game published by Activision. Based on the James Bond films Casino Royale (2006) and Quantum of Solace (2008), it was developed by Treyarch for PlayStation 3 (PS3) and Xbox 360 and by Beenox for Microsoft Windows and Wii, and is mostly played as a first-person shooter, with occasional switches to third-person."
+      about_url: "https://en.wikipedia.org/wiki/007:_Quantum_of_Solace"
     shelf_only: true
     ebay:
       query: "Quantum of Solace (ps3, \"playstation 3\")"
       negative: ["xbox", "wii", "pc", "ps2", "nintendo ds", "dvd", "movie"]
   - id: batman-arkham-city-ps3
     title: "Batman: Arkham City"
+    info:
+      developer: "Rocksteady Studios"
+      publisher: "Warner Bros. Games"
+      year: 2011
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/0/00/Batman_Arkham_City_Game_Cover.jpg"
+      about: "Batman: Arkham City is a 2011 action-adventure game developed by Rocksteady Studios and published by Warner Bros. Interactive Entertainment."
+      about_url: "https://en.wikipedia.org/wiki/Batman:_Arkham_City"
     shelf_only: true
     ebay:
       query: "Batman Arkham City (ps3, \"playstation 3\")"
       negative: ["xbox", "ps4", "playstation 4", "return to arkham", "arkham knight", "arkham asylum", "arkham origins", "collection", "wii u", "pc", "figure", "dvd"]
   - id: ghostbusters-the-video-game-ps3
     title: "Ghostbusters: The Video Game"
+    info:
+      developer: "Terminal Reality"
+      publisher: "Atari, Inc."
+      year: 2009
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/7/74/Ghostbusters_videogame_front2.jpg"
+      about: "Ghostbusters: The Video Game is a 2009 action-adventure third-person shooter video game based on the Ghostbusters media franchise. Terminal Reality developed the Windows, PlayStation 3, and Xbox 360 versions, while Red Fly Studio developed the PlayStation 2, PlayStation Portable, and Wii versions."
+      about_url: "https://en.wikipedia.org/wiki/Ghostbusters:_The_Video_Game"
     shelf_only: true
     ebay:
       query: "Ghostbusters Video Game (ps3, \"playstation 3\")"
       negative: ["xbox", "ps2", "wii", "nintendo ds", "pc", "remastered", "ps4", "switch", "dvd", "sanctum", "spirits unleashed"]
   - id: infamous-ps3
     title: "inFAMOUS"
+    info:
+      developer: "Sucker Punch Productions"
+      publisher: "Sony Interactive Entertainment"
+      year: 2009
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/2/2b/Infamous-cover.jpg"
+      about: "Infamous is a 2009 action-adventure video game developed by Sucker Punch Productions and published by Sony Computer Entertainment for the PlayStation 3. The player controls the protagonist Cole MacGrath, a bike messenger caught in the center of an explosion that devastates several city blocks of the fictional Empire City."
+      about_url: "https://en.wikipedia.org/wiki/Infamous_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Infamous (ps3, \"playstation 3\")"
       negative: ["infamous 2", "festival of blood", "second son", "first light", "ps4", "playstation 4", "collection"]
   - id: infamous-2-ps3
     title: "inFAMOUS 2"
+    info:
+      developer: "Sucker Punch Productions"
+      publisher: "Sony Interactive Entertainment"
+      year: 2011
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/d/db/Infamous_2.png"
+      about: "Infamous 2 is a 2011 action-adventure video game developed by Sucker Punch Productions and published by Sony Computer Entertainment for the PlayStation 3."
+      about_url: "https://en.wikipedia.org/wiki/Infamous_2"
     shelf_only: true
     ebay:
       query: "Infamous 2 (ps3, \"playstation 3\")"
@@ -2168,6 +2280,14 @@ games:
       require: ["infamous 2"]
   - id: resistance-3-ps3
     title: "Resistance 3"
+    info:
+      developer: "Insomniac Games"
+      publisher: "Sony Interactive Entertainment"
+      year: 2011
+      genre: "First-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/8b/Resistance_3_box_artwork.png"
+      about: "Resistance 3 is a 2011 first-person shooter video game developed by Insomniac Games and published by Sony Computer Entertainment for the PlayStation 3. It is the third installment in the Resistance series and the last to be developed by Insomniac Games."
+      about_url: "https://en.wikipedia.org/wiki/Resistance_3"
     shelf_only: true
     ebay:
       query: "Resistance 3 (ps3, \"playstation 3\")"
