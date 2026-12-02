@@ -1,35 +1,21 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, lineFor, loadSettings, margin, saveSettings, totals } from './pricecheck'
+import { describe, expect, it } from 'vitest'
+import { parseCSV } from './csv'
+import { LOT_HEADER, askingFor, lineFor, lotCSV, totals } from './pricecheck'
+import type { CatalogGame, PriceEntry } from './types'
 
-afterEach(() => localStorage.clear())
-
-describe('margin', () => {
-  it('with no fees, the most to pay is the sale over one plus the margin', () => {
-    const m = margin(6500, DEFAULT_SETTINGS, null)
-    expect(m.net).toBe(6500)
-    expect(m.maxBuy).toBe(5000)
-    expect(m.profit).toBeNull()
-  })
-
-  it('takes fees as a share of the sale and costs per item off before the margin', () => {
-    const s = { feePct: 15, fixedCents: 500, marginPct: 25 }
-    const m = margin(10000, s, 4000)
-    expect(m.net).toBe(8000)
-    expect(m.maxBuy).toBe(6400)
-    expect(m.profit).toBe(4000)
-    expect(m.marginPct).toBe(100)
-  })
-
-  it('never says to pay a negative price, and has nothing to say without a price', () => {
-    expect(margin(300, { feePct: 20, fixedCents: 500, marginPct: 30 }, null).maxBuy).toBe(0)
-    expect(margin(null, DEFAULT_SETTINGS, 1000)).toEqual({ sale: null, net: null, maxBuy: null, profit: null, marginPct: null })
-  })
-})
+const index = new Map<string, PriceEntry>([
+  ['silent-hill-2-ps2', { prices: { loose: 2500, cib: 6500 }, pct_7d: null }],
+  ['f-zero-gx-gamecube', { prices: { cib: 9000 }, pct_7d: null }],
+])
+const byId = new Map<string, CatalogGame>([
+  ['silent-hill-2-ps2', { id: 'silent-hill-2-ps2', title: 'Silent Hill 2', platform: 'ps2', region: 'NTSC-U', variant: 'none' }],
+  ['f-zero-gx-gamecube', { id: 'f-zero-gx-gamecube', title: 'F-Zero GX', platform: 'gamecube', region: 'NTSC-U', variant: 'none' }],
+])
 
 describe('lineFor', () => {
   it('opens a known box as complete, with its printing', () => {
     const line = lineFor('0083717200505', { id: 'silent-hill-2-ps2', variant: 'greatest-hits' }, 'NTSC-U', 'k1')
-    expect(line).toMatchObject({ gameId: 'silent-hill-2-ps2', edition: 'greatest-hits', condition: 'cib', region: null, buy: null })
+    expect(line).toMatchObject({ gameId: 'silent-hill-2-ps2', edition: 'greatest-hits', condition: 'cib', region: null })
   })
 
   it('marks a Japanese box of an entry that prices another release', () => {
@@ -42,23 +28,38 @@ describe('lineFor', () => {
   })
 })
 
-describe('totals', () => {
-  it('adds what is priced, and compares only lines with a purchase price', () => {
-    const s = DEFAULT_SETTINGS
-    const t = totals([
-      { margin: margin(6500, s, 3000), buy: 3000 },
-      { margin: margin(1300, s, null), buy: null },
-      { margin: margin(null, s, 500), buy: 500 },
-    ])
-    expect(t).toEqual({ priced: 2, sale: 7800, maxBuy: 6000, compared: 1, buy: 3000, profit: 3500 })
+describe('askingFor', () => {
+  it('reads the price at the condition in hand, and none for another release', () => {
+    const us = lineFor('0083717200253', { id: 'silent-hill-2-ps2', variant: null }, 'NTSC-U', 'a')
+    expect(askingFor(us, index)).toBe(6500)
+    expect(askingFor({ ...us, condition: 'loose' }, index)).toBe(2500)
+    expect(askingFor({ ...us, condition: 'new' }, index)).toBeNull()
+    const jp = lineFor('4902370504729', { id: 'f-zero-gx-gamecube', variant: null }, 'NTSC-U', 'b')
+    expect(askingFor(jp, index)).toBeNull()
   })
 })
 
-describe('settings', () => {
-  it('remembers what was set and refuses nonsense', () => {
-    saveSettings({ feePct: 12, fixedCents: 400, marginPct: 40 })
-    expect(loadSettings()).toEqual({ feePct: 12, fixedCents: 400, marginPct: 40 })
-    localStorage.setItem('retroheat-check-settings', JSON.stringify({ feePct: 500, fixedCents: -3, marginPct: 'x' }))
-    expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+describe('totals', () => {
+  it('adds what is priced', () => {
+    expect(totals([6500, null, 2500])).toEqual({ priced: 2, asking: 9000 })
+  })
+})
+
+describe('lotCSV', () => {
+  it('writes dollars always, and reais and the landed estimate when a rate is published', () => {
+    const lot = [
+      lineFor('0083717200253', { id: 'silent-hill-2-ps2', variant: null }, 'NTSC-U', 'a'),
+      lineFor('4902370504729', { id: 'f-zero-gx-gamecube', variant: null }, 'NTSC-U', 'b'),
+      lineFor('0012345678905', null, undefined, 'c'),
+    ]
+    const rows = parseCSV(lotCSV(lot, byId, index, { usd_brl: 5.3417, date: '2026-11-30' }, 1.95))
+    expect(rows[0]).toEqual(LOT_HEADER)
+    expect(rows[1]).toEqual(['0083717200253', 'silent-hill-2-ps2', 'Silent Hill 2', 'ps2', 'NTSC-U', '', 'cib', '65.00', '347.21', '677.06', '5.3417', '2026-11-30'])
+    // A Japanese box of a US entry has no price of its own.
+    expect(rows[2].slice(4, 8)).toEqual(['NTSC-J', '', 'cib', ''])
+    expect(rows[3].slice(0, 3)).toEqual(['0012345678905', '', ''])
+
+    const usd = parseCSV(lotCSV(lot.slice(0, 1), byId, index, null, 1.95))
+    expect(usd[1].slice(7)).toEqual(['65.00', '', '', '', ''])
   })
 })

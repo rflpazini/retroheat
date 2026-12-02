@@ -1,21 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAccount } from '@/lib/account'
 import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeIndexFile } from '@/lib/barcode'
-import { LANDED_FACTOR, activeRate, dollarSign, useCurrency } from '@/lib/currency'
+import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import { useJson } from '@/lib/data'
-import { money, parseMoney, pct } from '@/lib/format'
-import {
-  lineFor,
-  loadLot,
-  loadSettings,
-  margin,
-  saveLot,
-  saveSettings,
-  totals,
-  type CheckSettings,
-  type LotItem,
-} from '@/lib/pricecheck'
+import { download } from '@/lib/export'
+import { money } from '@/lib/format'
+import { today } from '@/lib/day'
+import { askingFor, lineFor, loadLot, lotCSV, saveLot, totals, type LotItem } from '@/lib/pricecheck'
 import { usePriceIndex } from '@/lib/prices'
 import { rank } from '@/lib/search'
 import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
@@ -28,29 +20,17 @@ const toggle = (active: boolean) =>
     active ? 'bevel-in bg-[var(--accent)] text-[var(--accent-foreground)]' : 'bevel bg-[var(--secondary)]'
   }`
 
-/** Cents of a dollar for an amount typed in the currency on screen; null when it is not an amount. */
-function typedToCents(text: string): number | null {
-  const cents = parseMoney(text)
-  if (cents === null) return null
-  return Math.round(cents / (activeRate() ?? 1))
-}
-
-/** Cents of a dollar shown as a plain amount in the currency on screen, for a field to edit. */
-function centsToTyped(cents: number | null): string {
-  if (cents === null) return ''
-  return ((cents * (activeRate() ?? 1)) / 100).toFixed(2)
-}
-
 let seq = 0
 const nextKey = () => `line-${Date.now().toString(36)}-${++seq}`
 
 /**
  * The counter. A barcode reader in keyboard mode, or the digits typed by
- * hand, puts each box on a list with what it asks today, what the sale
- * leaves after fees, and the most to pay for the margin wanted. Built for a
- * table at a fair as much as for a shop: it works signed out and offline,
- * and nothing leaves the browser unless a signed-in person adds a copy to
- * their shelf or teaches the catalog a barcode.
+ * hand, puts each box on a list with what it asks today at the condition in
+ * hand, in dollars or reais, and what it costs landed from the US. Built for
+ * a table at a fair: it works signed out and offline, and the list leaves
+ * as a file for whatever arithmetic comes next. Nothing leaves the browser
+ * unless a signed-in person adds a copy to their shelf or teaches the
+ * catalog a barcode.
  */
 export function PriceCheck() {
   const account = useAccount()
@@ -59,15 +39,12 @@ export function PriceCheck() {
   const barcodes = useJson<BarcodeIndexFile>('barcodes.json')
   const { index } = usePriceIndex()
   const [lot, setLot] = useState<LotItem[]>(loadLot)
-  const [settings, setSettings] = useState<CheckSettings>(loadSettings)
   const [typed, setTyped] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [pairs, setPairs] = useState<Map<string, string>>(new Map())
-  const inputRef = useRef<HTMLInputElement>(null)
   const [params, setParams] = useSearchParams()
 
   useEffect(() => saveLot(lot), [lot])
-  useEffect(() => saveSettings(settings), [settings])
 
   // The barcodes this person taught by hand hold for them before anyone else.
   const signedIn = account.status === 'signed-in'
@@ -91,8 +68,7 @@ export function PriceCheck() {
 
   const add = useCallback(
     (code: string) => {
-      const index = barcodes.status === 'ready' ? barcodes.data : null
-      const hit = lookupBarcode(code, index, pairs)
+      const hit = lookupBarcode(code, barcodes.status === 'ready' ? barcodes.data : null, pairs)
       const line = lineFor(code, hit, hit ? byId.get(hit.id)?.region : undefined, nextKey())
       setLot((l) => [line, ...l])
       setNotice(hit ? null : `${formatBarcode(code)} is not in the catalog yet. Pick the game below to price it.`)
@@ -132,13 +108,18 @@ export function PriceCheck() {
   const update = (key: string, patch: Partial<LotItem>) => setLot((l) => l.map((i) => (i.key === key ? { ...i, ...patch } : i)))
 
   const lines = lot.map((item) => {
-    const sale = item.gameId ? (index.get(item.gameId)?.prices[item.condition] ?? null) : null
-    // A box of another release than its entry prices has no price of its own here.
-    const comparable = item.region === null
-    return { item, game: item.gameId ? byId.get(item.gameId) : undefined, margin: margin(comparable ? sale : null, settings, item.buy), reference: comparable ? null : sale, buy: item.buy }
+    const game = item.gameId ? byId.get(item.gameId) : undefined
+    const asking = askingFor(item, index)
+    // Another release than the entry prices: the entry's figure, for reference only.
+    const reference = item.gameId && item.region !== null ? (index.get(item.gameId)?.prices[item.condition] ?? null) : null
+    return { item, game, asking, reference }
   })
-  const sum = totals(lines)
-  const sign = dollarSign()
+  const sum = totals(lines.map((l) => l.asking))
+  const reais = currency.shown === 'BRL'
+
+  function exportList() {
+    download(`retroheat-counter-${today()}.csv`, lotCSV(lot, byId, index, currency.rate, LANDED_FACTOR))
+  }
 
   return (
     <div className="space-y-4">
@@ -147,7 +128,6 @@ export function PriceCheck() {
           <label className="min-w-0 flex-1">
             <span className="eyebrow mb-1.5 block">Scan or type a barcode</span>
             <input
-              ref={inputRef}
               autoFocus
               type="text"
               inputMode="numeric"
@@ -175,54 +155,28 @@ export function PriceCheck() {
             {notice}
           </p>
         )}
-
-        <div className="mt-4 grid grid-cols-3 gap-3 border-t-2 border-dotted border-[var(--input)] pt-3">
-          <NumberSetting
-            label="Fees, % of sale"
-            value={settings.feePct}
-            onChange={(feePct) => setSettings((s) => ({ ...s, feePct: Math.min(100, feePct) }))}
-            hint="Commission and payment fee"
-          />
-          <label className="block">
-            <span className="eyebrow mb-1.5 block">Costs per item</span>
-            <MoneyInput
-              value={settings.fixedCents}
-              sign={currency.shown === 'BRL' ? 'R$' : '$'}
-              onCommit={(c) => setSettings((s) => ({ ...s, fixedCents: c ?? 0 }))}
-              label="Costs per item"
-            />
-            <span className="mt-1 block text-[0.65rem] text-[var(--muted-foreground)]">Shipping you pay, packaging</span>
-          </label>
-          <NumberSetting
-            label="Margin wanted, %"
-            value={settings.marginPct}
-            onChange={(marginPct) => setSettings((s) => ({ ...s, marginPct }))}
-            hint="Over what you pay"
-          />
-        </div>
       </Window>
 
       {lines.length > 0 && (
         <Window title={`On the counter · ${lines.length}`} order={1}>
           <div className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
-            <Figure label="Asking today" value={money(sum.sale)} />
-            <Figure label="Pay at most" value={money(sum.maxBuy)} strong />
-            {sum.compared > 0 && (
-              <>
-                <Figure label="Asked of you" value={money(sum.buy)} />
-                <Figure label="Profit" value={money(sum.profit)} />
-              </>
-            )}
+            <Figure label="Asking today" value={money(sum.asking)} strong />
+            {reais && sum.asking > 0 && <Figure label="Landed from the US" value={money(Math.round(sum.asking * LANDED_FACTOR))} />}
             <p className="eyebrow pb-1">
               {sum.priced} of {lines.length} priced
             </p>
-            <button type="button" className={`${macButton} ml-auto`} onClick={() => setLot([])}>
-              Clear
-            </button>
+            <span className="ml-auto flex gap-2">
+              <button type="button" className={macButton} onClick={exportList}>
+                Download list
+              </button>
+              <button type="button" className={macButton} onClick={() => setLot([])}>
+                Clear
+              </button>
+            </span>
           </div>
 
           <ul className="divide-y-2 divide-dotted divide-[var(--input)]">
-            {lines.map(({ item, game, margin: m, reference }) => (
+            {lines.map(({ item, game, asking, reference }) => (
               <li key={item.key} className="py-3">
                 {game ? (
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -263,55 +217,44 @@ export function PriceCheck() {
                 )}
 
                 {game && (
-                  <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                  <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
                     <Figure
                       label="Asking today"
-                      value={m.sale !== null ? money(m.sale) : reference !== null ? `— (${game.region} ${money(reference)})` : '—'}
-                      note={m.sale !== null && currency.shown === 'BRL' ? `landed ≈ ${money(Math.round(m.sale * LANDED_FACTOR))}` : undefined}
+                      value={asking !== null ? money(asking) : reference !== null ? `— (${game.region} ${money(reference)})` : '—'}
+                      note={
+                        asking !== null && reais
+                          ? `landed ≈ ${money(Math.round(asking * LANDED_FACTOR))}`
+                          : reference !== null
+                            ? `the ${game.region} release's price, for reference`
+                            : undefined
+                      }
                     />
-                    <Figure label="Pay at most" value={money(m.maxBuy)} strong />
-                    <label className="block">
-                      <span className="eyebrow mb-1 block">Asked of you</span>
-                      <MoneyInput value={item.buy} sign={currency.shown === 'BRL' ? 'R$' : '$'} onCommit={(c) => update(item.key, { buy: c })} label={`Asked for ${game.title}`} />
-                    </label>
-                    <Figure
-                      label="Profit"
-                      value={m.profit === null ? '—' : money(m.profit)}
-                      note={m.marginPct === null ? undefined : `${pct(m.marginPct)} on cost`}
-                    />
+                    <span className="flex flex-wrap gap-2">
+                      {signedIn && (
+                        <button
+                          type="button"
+                          className={macButton}
+                          onClick={() =>
+                            void account
+                              .addCopy(game.id, item.condition, { barcode: item.code, edition: item.edition, region: item.region })
+                              .then((row) => row && setNotice(`${game.title} is on your shelf.`))
+                          }
+                        >
+                          Add to my shelf
+                        </button>
+                      )}
+                      <button type="button" className={macButton} onClick={() => setLot((l) => l.filter((i) => i.key !== item.key))} aria-label={`Remove ${game.title} from the counter`}>
+                        Remove
+                      </button>
+                    </span>
                   </div>
                 )}
-
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {game && signedIn && (
-                    <button
-                      type="button"
-                      className={macButton}
-                      onClick={() =>
-                        void account
-                          .addCopy(game.id, item.condition, {
-                            barcode: item.code,
-                            edition: item.edition,
-                            region: item.region,
-                            paid_cents: item.buy,
-                            quiet: true,
-                          })
-                          .then((row) => row && setNotice(`${game.title} is on your shelf.`))
-                      }
-                    >
-                      Add to my shelf
-                    </button>
-                  )}
-                  <button type="button" className={macButton} onClick={() => setLot((l) => l.filter((i) => i.key !== item.key))} aria-label={`Remove ${game?.title ?? item.code} from the counter`}>
-                    Remove
-                  </button>
-                </div>
               </li>
             ))}
           </ul>
           <p className="eyebrow mt-3">
-            Asking prices of active eBay US listings at each copy&apos;s condition, not sales; fields take {sign === 'US$' ? 'reais' : 'dollars'} and
-            the list stays in this browser. No Brazilian source yet.
+            Asking prices of active eBay US listings at each copy&apos;s condition, not sales, and not a Brazilian price. The list stays in
+            this browser; Download list writes it as a spreadsheet file.
           </p>
         </Window>
       )}
@@ -326,63 +269,6 @@ function Figure({ label, value, note, strong }: { label: string; value: string; 
       <p className={`tabular ${strong ? 'text-base font-bold' : 'text-sm font-semibold'}`}>{value}</p>
       {note && <p className="tabular text-[0.65rem] text-[var(--muted-foreground)]">{note}</p>}
     </div>
-  )
-}
-
-function NumberSetting({ label, value, onChange, hint }: { label: string; value: number; onChange: (n: number) => void; hint: string }) {
-  const [text, setText] = useState(String(value))
-  return (
-    <label className="block">
-      <span className="eyebrow mb-1.5 block">{label}</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const n = Number(text.replace(',', '.'))
-          if (Number.isFinite(n) && n >= 0) onChange(n)
-          else setText(String(value))
-        }}
-        aria-label={label}
-        className={`${macField} tabular w-full text-right`}
-      />
-      <span className="mt-1 block text-[0.65rem] text-[var(--muted-foreground)]">{hint}</span>
-    </label>
-  )
-}
-
-/** An amount in the currency on screen, committed on blur or Enter as cents of a dollar. */
-function MoneyInput({ value, sign, onCommit, label }: { value: number | null; sign: string; onCommit: (cents: number | null) => void; label: string }) {
-  const [text, setText] = useState(centsToTyped(value))
-  function commit() {
-    if (!text.trim()) return onCommit(null)
-    const cents = typedToCents(text)
-    if (cents === null) setText(centsToTyped(value))
-    else onCommit(cents)
-  }
-  return (
-    <span className="flex items-center gap-1">
-      <span className="text-xs text-[var(--muted-foreground)]" aria-hidden>
-        {sign}
-      </span>
-      <input
-        type="text"
-        inputMode="decimal"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            e.currentTarget.blur()
-          }
-        }}
-        aria-label={label}
-        placeholder="—"
-        className={`${macField} tabular w-full text-right`}
-      />
-    </span>
   )
 }
 

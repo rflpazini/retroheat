@@ -179,6 +179,25 @@ and is hidden entirely when the site is built without it.
   copy on the device too; when the network is away the status strip says so
   and the shelf reads from that copy, read-only.
 
+## Price check and barcode readers
+
+The cheap Bluetooth and USB barcode readers sold for shops work with the
+site as they are: in their keyboard mode (HID, the default on most) a scan
+types the digits and presses Enter, and the site tells a scan from a person
+by speed. Scan a box on any page and it opens **Price check** with that box
+on it; the camera scanner takes reader scans too. No driver, no app, no
+permission.
+
+Price check measures and nothing else: each box with its asking median at
+the condition in hand (a scanned box starts as Complete, change it if the
+manual is missing), in dollars or reais with the landed estimate, and
+**Download list** writes the counter as a CSV for whatever buying or selling
+arithmetic comes next. A box the catalog does not know is paired by title,
+and a Japanese box of an entry that prices the US release shows that price
+only for reference. It works signed out and offline; signed in, a line can
+go straight to the shelf. On an iPhone the on-screen keyboard hides while a
+reader is connected; most readers have a key combination to bring it back.
+
 ## What runs on GitHub Actions
 
 | Workflow | Trigger | Does |

@@ -58,7 +58,7 @@ describe.skipIf(!present)('the price check counter', () => {
     localStorage.clear()
   })
 
-  it('prices a typed barcode and says the most to pay for the margin wanted', async () => {
+  it('prices a typed barcode at the condition in hand, and measures without judging a margin', async () => {
     if (!hit) return
     renderCheck()
     const user = userEvent.setup()
@@ -67,11 +67,9 @@ describe.skipIf(!present)('the price check counter', () => {
 
     const item = (await screen.findByRole('link', { name: hit.title })).closest('li')!
     expect(within(item).getByText(money(hit.cib))).toBeDefined()
-    // 30% over cost by default, no fees: the most to pay is the price over 1.3.
-    expect(within(item).getAllByText(money(Math.floor(hit.cib / 1.3))).length).toBeGreaterThan(0)
-
-    await user.type(within(item).getByRole('textbox', { name: `Asked for ${hit.title}` }), '10{Enter}')
-    await waitFor(() => expect(within(item).getByText(money(hit.cib - 1000))).toBeDefined())
+    // The meter shows the market; buying and selling arithmetic is the reader's.
+    expect(document.body.textContent).not.toMatch(/pay at most|profit|margin/i)
+    expect(screen.getByRole('button', { name: 'Download list' })).toBeDefined()
   })
 
   it('takes a Bluetooth reader in keyboard mode with no field focused', async () => {
