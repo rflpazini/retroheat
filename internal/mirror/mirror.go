@@ -271,6 +271,41 @@ func (s *Supabase) BarcodeReports(ctx context.Context) ([]BarcodeReport, error) 
 	}
 }
 
+// BarcodeRequest is one unknown box someone scanned: the code and when it
+// was first asked about.
+type BarcodeRequest struct {
+	Code      string `json:"code"`
+	CreatedAt string `json:"created_at"`
+}
+
+// BarcodeRequests reads the lookup queue, oldest first, a page at a time.
+// Several people asking about one code come back as several rows; the
+// caller looks it up once. Only the service role can read across people.
+func (s *Supabase) BarcodeRequests(ctx context.Context) ([]BarcodeRequest, error) {
+	var all []BarcodeRequest
+	for offset := 0; ; offset += s.pageSize {
+		q := url.Values{
+			"select": {"code,created_at"},
+			"order":  {"created_at.asc,code.asc,user_id.asc"},
+			"limit":  {fmt.Sprint(s.pageSize)},
+			"offset": {fmt.Sprint(offset)},
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/rest/v1/barcode_requests?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		s.authorize(req)
+		var page []BarcodeRequest
+		if err := s.do(req, &page); err != nil {
+			return nil, fmt.Errorf("read barcode requests at offset %d: %w", offset, err)
+		}
+		if len(page) == 0 {
+			return all, nil
+		}
+		all = append(all, page...)
+	}
+}
+
 func (s *Supabase) authorize(req *http.Request) {
 	req.Header.Set("apikey", s.key)
 	req.Header.Set("Authorization", "Bearer "+s.key)

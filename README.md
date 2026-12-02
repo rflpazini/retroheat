@@ -198,6 +198,18 @@ only for reference. It works signed out and offline; signed in, a line can
 go straight to the shelf. On an iPhone the on-screen keyboard hides while a
 reader is connected; most readers have a key combination to bring it back.
 
+**A box the site does not know yet is looked up once, then known for
+everyone.** Scanned by someone signed in (in Price check or the camera
+scanner), the code joins a lookup queue. The scheduled job (`cmd/scans`, two
+calls per code, at most 120 a run) asks eBay's catalog which product carries
+that barcode and records the answer in `data/scanned.json`: a box of a game
+the catalog has, a game it lacks (added as a shelf-only entry and priced by
+that very barcode), or a code eBay cannot place, with the reason (often a
+platform the site does not track yet). From the next update on, every phone
+scanning that box reads the answer from the site's own files; nobody's scan
+ever calls eBay. `go run ./cmd/scans -codes-file list.csv` looks up a
+downloaded Price check list by hand.
+
 ## What runs on GitHub Actions
 
 | Workflow | Trigger | Does |
@@ -263,7 +275,7 @@ The rules, the archive format and the replay command are in
 6. Optional, for accounts: create a free [Supabase](https://supabase.com)
    project; run the files under `supabase/migrations/` in order in its SQL
    editor (lists, price history, paid price, copies, sharing, barcodes,
-   copy region); under
+   copy region, barcode requests); under
    Authentication enable Google (an OAuth client in Google Cloud pointing at
    the project's callback URL) and email, and add your site URL to the
    redirect allow-list; set up custom SMTP before real users, since the

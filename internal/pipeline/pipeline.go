@@ -23,6 +23,7 @@ import (
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/provider"
 	"github.com/rflpazini/retroheat/internal/rawarchive"
+	"github.com/rflpazini/retroheat/internal/scanned"
 	"github.com/rflpazini/retroheat/internal/snapshot"
 	"github.com/rflpazini/retroheat/internal/trending"
 )
@@ -92,12 +93,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	games, err := catalog.Load(o.CatalogDir)
+	games, err := loadGames(o.CatalogDir, o.DataDir)
 	if err != nil {
 		return Result{}, err
-	}
-	if err := catalog.Validate(games); err != nil {
-		return Result{}, fmt.Errorf("catalog validation failed: %w", err)
 	}
 	anns, err := catalog.LoadAnnotations(filepath.Join(o.CatalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
@@ -602,12 +600,9 @@ func platformsOf(games []catalog.Game) []catalog.Platform {
 // anything, for when only the editorial layer changed and a full run would
 // spend the day's API budget to republish a paragraph.
 func WriteCatalogOnly(dataDir, catalogDir string, now time.Time) error {
-	games, err := catalog.Load(catalogDir)
+	games, err := loadGames(catalogDir, dataDir)
 	if err != nil {
 		return err
-	}
-	if err := catalog.Validate(games); err != nil {
-		return fmt.Errorf("catalog validation failed: %w", err)
 	}
 	anns, err := catalog.LoadAnnotations(filepath.Join(catalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
@@ -624,6 +619,28 @@ func WriteCatalogOnly(dataDir, catalogDir string, now time.Time) error {
 		return err
 	}
 	return snapshot.WritePrices(dataDir, snapshot.PriceIndexFrom(today, onDisk))
+}
+
+// loadGames is the curated catalog plus the games and codes the scan job
+// found (data/scanned.json), validated together. The curated catalog wins
+// any disagreement, so the store can never make a valid catalog invalid.
+func loadGames(catalogDir, dataDir string) ([]catalog.Game, error) {
+	games, err := catalog.Load(catalogDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := catalog.Validate(games); err != nil {
+		return nil, fmt.Errorf("catalog validation failed: %w", err)
+	}
+	store, err := scanned.Read(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	games = scanned.Merge(games, store)
+	if err := catalog.Validate(games); err != nil {
+		return nil, fmt.Errorf("%s does not fit the catalog: %w", scanned.FileName, err)
+	}
+	return games, nil
 }
 
 func catalogEntries(games []catalog.Game) []snapshot.CatalogGame {

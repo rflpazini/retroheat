@@ -4,7 +4,9 @@ import path from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { AccountProvider } from '../lib/account'
 import { resetCache } from '../lib/data'
+import { memoryBackend, testUser } from '../lib/shelf-memory'
 import { money } from '../lib/format'
 import type { BarcodeIndexFile } from '../lib/barcode'
 import type { CatalogFile, PriceIndexFile } from '../lib/types'
@@ -38,13 +40,14 @@ function pricedCode(): { code: string; title: string; cib: number } | null {
   return null
 }
 
-function renderCheck(route = '/check') {
+function renderCheck(route = '/check', backend?: Parameters<typeof AccountProvider>[0]['backend']) {
+  const routes = (
+    <Routes>
+      <Route path="/check" element={<PriceCheck />} />
+    </Routes>
+  )
   return render(
-    <MemoryRouter initialEntries={[route]}>
-      <Routes>
-        <Route path="/check" element={<PriceCheck />} />
-      </Routes>
-    </MemoryRouter>,
+    <MemoryRouter initialEntries={[route]}>{backend ? <AccountProvider backend={backend}>{routes}</AccountProvider> : routes}</MemoryRouter>,
   )
 }
 
@@ -110,5 +113,35 @@ describe.skipIf(!present)('the price check counter', () => {
     const user = userEvent.setup()
     await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '12345{Enter}')
     expect(await screen.findByText(/not a product barcode/i)).toBeDefined()
+  })
+
+  it('queues an unknown box for the lookup when signed in', async () => {
+    const { backend, state } = memoryBackend({ user: testUser })
+    renderCheck('/check', () => Promise.resolve(backend))
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '012345678905{Enter}')
+    await waitFor(() => expect(state.requests.has('0012345678905')).toBe(true))
+    expect(await screen.findByText(/queued to be looked up on eBay/i)).toBeDefined()
+  })
+
+  it('says why the lookup could not place a code it already tried', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
+      if (rel === 'scanned.json') {
+        return new Response(
+          JSON.stringify({ as_of: '2026-12-02', codes: { '0045496830236': { status: 'unresolved', reason: 'platform not tracked yet: Super Nintendo', product: 'Super Metroid (Super Nintendo, 1994)', checked: '2026-12-02' } } }),
+          { status: 200 },
+        )
+      }
+      const file = path.join(dataDir, rel)
+      if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
+      return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    })
+    renderCheck()
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '045496830236{Enter}')
+    expect(await screen.findByText(/platform not tracked yet: Super Nintendo/)).toBeDefined()
+    expect(document.body.textContent).toContain('Super Metroid (Super Nintendo, 1994)')
   })
 })

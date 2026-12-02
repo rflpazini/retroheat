@@ -251,6 +251,14 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       )
       check(error)
     },
+    async requestLookup(code) {
+      const user_id = await uid()
+      // Asking twice about one box is the same request; the first stands.
+      const { error } = await retryOnClockSkew(() =>
+        client.from('barcode_requests').upsert({ user_id, code }, { onConflict: 'user_id,code', ignoreDuplicates: true }),
+      )
+      check(error)
+    },
     async getProfile() {
       const user_id = await uid()
       const { data, error } = await retryOnClockSkew(() =>

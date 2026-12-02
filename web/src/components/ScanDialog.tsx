@@ -57,6 +57,7 @@ interface Added {
  */
 export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () => void; deps?: ScanDeps }) {
   const account = useAccount()
+  const { requestLookup } = account
   const catalog = useJson<CatalogFile>('catalog.json')
   // Until the collector has written barcodes, the file is missing; that is
   // an index with nothing in it, not a failure.
@@ -193,9 +194,11 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
       const hit = lookupBarcode(code, index, pairs ?? new Map())
       const game = hit ? byId.get(hit.id) : undefined
       setPhase(hit && game ? { kind: 'found', code, hit, game, paired: false } : { kind: 'unknown', code })
+      // An unknown box is queued for the scheduled lookup, so it scans by itself next time, for everyone.
+      if (!hit) void requestLookup(code)
       return true
     },
-    [index, indexFile, pairs, byId],
+    [index, indexFile, pairs, byId, requestLookup],
   )
   // A barcode reader in keyboard mode works while the camera is open too.
   useWedge(

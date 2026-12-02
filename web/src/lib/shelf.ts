@@ -145,6 +145,8 @@ export interface ShelfBackend {
   listBarcodePairs(): Promise<BarcodePair[]>
   /** Remembers, or with a new game corrects, which game a barcode belongs to. */
   saveBarcodePair(code: string, gameId: string): Promise<void>
+  /** Queues an unknown barcode for the scheduled job to look up on eBay (migration 0008). */
+  requestLookup(code: string): Promise<void>
   /** The sharing choices, or null when the person never made any. */
   getProfile(): Promise<Profile | null>
   /** Saves the sharing choices; a name someone else holds is refused with "That name is taken." */

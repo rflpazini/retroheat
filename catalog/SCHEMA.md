@@ -34,6 +34,7 @@ games:
 | `ebay.negative` | no | Terms that disqualify a listing |
 | `ebay.require` | no | Words every listing must contain (see below) |
 | `barcodes` | no | Codes printed on the game's boxes, so the site's scanner finds the entry; see below |
+| `ebay.gtin` | no | A barcode to price the entry by: the listings attached to the eBay product carrying it, with `ebay.query` as the wider search |
 | `shelf_only` | no | `true` for a game kept so shelves can hold it: priced weekly, never on a trending board; see below |
 
 Parsing is strict: an unknown key fails CI rather than being ignored, so a typo
@@ -249,6 +250,17 @@ cost the quota about as much as a dozen board games. It never ranks on a
 trending board. The query follows the same rules as any entry, and a game
 that turns out to have a market worth watching drops the flag and joins the
 boards on the next run.
+
+## Games found by scanning
+
+Codes people scan that the catalog does not know are looked up by
+`cmd/scans` and recorded in `data/scanned.json`, not here: the scheduled job
+writes and commits that file, and this directory stays the part a person
+reviews. A code that is a box of a curated game is listed as that game's
+barcode; a game the catalog lacks is added as a shelf-only entry with
+`ebay.gtin` set to its code. The curated catalog always wins: a game or code
+added here by hand replaces the scanned one on the next run, so promoting a
+scanned game is a matter of writing its entry in the platform file.
 
 ## Annotations
 

@@ -16,6 +16,12 @@ and never rank on a trending board. Between two weekly prices a run carries
 the last one over without a call; that carried price is on schedule and is
 not marked stale.
 
+Games found by scanning a box the catalog did not know (`data/scanned.json`,
+written by `cmd/scans`) join as shelf-only entries priced by the barcode on
+that box: the listings attached to eBay's product for that code, which is a
+tighter match than any keyword search, with the product's name and platform
+as the wider search when the code alone finds too few listings.
+
 ## 2. Collecting listings
 
 Each game gets **one** eBay Browse API search per run. The query is the

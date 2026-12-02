@@ -113,6 +113,10 @@ type EbayHints struct {
 	// Sacrifice Delta" are in "Soul Sacrifice", and no exclusion can remove
 	// the original without removing the game itself.
 	Require []string `yaml:"require,omitempty" json:"require,omitempty"`
+	// GTIN, when set, prices the entry by the listings attached to the eBay
+	// product carrying that barcode, with Query as the wider search. Entries
+	// found by scanning a box (data/scanned.json) carry one.
+	GTIN string `yaml:"gtin,omitempty" json:"gtin,omitempty"`
 }
 
 type Game struct {
@@ -221,6 +225,11 @@ func Validate(games []Game) error {
 		}
 		if strings.TrimSpace(g.Ebay.Query) == "" {
 			errs = append(errs, fmt.Errorf("%s: ebay.query is required", g.ID))
+		}
+		if g.Ebay.GTIN != "" {
+			if _, ok := NormalizeGTIN(g.Ebay.GTIN); !ok {
+				errs = append(errs, fmt.Errorf("%s: ebay.gtin %q is not a valid barcode", g.ID, g.Ebay.GTIN))
+			}
 		}
 		for _, r := range g.Ebay.Require {
 			if strings.TrimSpace(r) == "" {

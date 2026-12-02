@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAccount } from '@/lib/account'
-import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeIndexFile } from '@/lib/barcode'
+import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeIndexFile, type ScannedFile } from '@/lib/barcode'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import { useJson } from '@/lib/data'
 import { download } from '@/lib/export'
-import { money } from '@/lib/format'
+import { formatDate, money } from '@/lib/format'
 import { today } from '@/lib/day'
 import { askingFor, lineFor, loadLot, lotCSV, saveLot, totals, type LotItem } from '@/lib/pricecheck'
 import { usePriceIndex } from '@/lib/prices'
@@ -66,14 +66,28 @@ export function PriceCheck() {
   )
   const ready = catalog.status === 'ready' && barcodes.status === 'ready'
 
+  const { requestLookup } = account
   const add = useCallback(
     (code: string) => {
       const hit = lookupBarcode(code, barcodes.status === 'ready' ? barcodes.data : null, pairs)
       const line = lineFor(code, hit, hit ? byId.get(hit.id)?.region : undefined, nextKey())
       setLot((l) => [line, ...l])
-      setNotice(hit ? null : `${formatBarcode(code)} is not in the catalog yet. Pick the game below to price it.`)
+      if (hit) {
+        setNotice(null)
+        return
+      }
+      const shown = formatBarcode(code)
+      if (!signedIn) {
+        setNotice(`${shown} is not in the catalog yet. Pick the game below to price it; signed in, an unknown box is also looked up for everyone.`)
+        return
+      }
+      // The box is queued for the scheduled lookup; nobody's phone calls eBay.
+      setNotice(`${shown} is not in the catalog yet. Pick the game below to price it now.`)
+      void requestLookup(code).then((queued) => {
+        if (queued) setNotice(`${shown} is not in the catalog yet: it is queued to be looked up on eBay with the next update (twice a day), and then it scans by itself, for everyone. Pick the game below to price it now.`)
+      })
     },
-    [barcodes, pairs, byId],
+    [barcodes, pairs, byId, signedIn, requestLookup],
   )
 
   // A reader pointed at the page while no field has the cursor still lands here.
@@ -115,6 +129,11 @@ export function PriceCheck() {
     return { item, game, asking, reference }
   })
   const sum = totals(lines.map((l) => l.asking))
+  // Why a code is unknown, when the lookup already tried: read only once a
+  // line needs it.
+  const unknown = lines.some((l) => !l.game)
+  const scannedFile = useJson<ScannedFile>(unknown ? 'scanned.json' : null)
+  const lookedUp = scannedFile.status === 'ready' ? scannedFile.data.codes : {}
   const reais = currency.shown === 'BRL'
 
   function exportList() {
@@ -203,6 +222,7 @@ export function PriceCheck() {
                 ) : (
                   <Unknown
                     code={item.code}
+                    tried={item.code ? lookedUp[item.code] : undefined}
                     games={catalog.status === 'ready' ? catalog.data.games : []}
                     onPick={(g) => {
                       update(item.key, { gameId: g.id, region: lineFor(item.code ?? '', null, g.region, item.key).region })
@@ -273,12 +293,30 @@ function Figure({ label, value, note, strong }: { label: string; value: string; 
 }
 
 /** A code the catalog does not know: search the catalog by name and say which game the box is. */
-function Unknown({ code, games, onPick, signedIn }: { code: string | null; games: CatalogGame[]; onPick: (g: CatalogGame) => void; signedIn: boolean }) {
+function Unknown({
+  code,
+  tried,
+  games,
+  onPick,
+  signedIn,
+}: {
+  code: string | null
+  tried?: ScannedFile['codes'][string]
+  games: CatalogGame[]
+  onPick: (g: CatalogGame) => void
+  signedIn: boolean
+}) {
   const [query, setQuery] = useState('')
   const hits = query.trim() ? rank(query, games, 6) : []
   return (
     <div>
       <p className="text-xs font-semibold">{code ? formatBarcode(code) : 'Unknown'} · not in the catalog yet</p>
+      {tried?.status === 'unresolved' && (
+        <p className="eyebrow mt-0.5">
+          Looked up on {formatDate(tried.checked)}: {tried.reason}
+          {tried.product && ` (eBay says: ${tried.product})`}
+        </p>
+      )}
       <input
         type="text"
         value={query}
