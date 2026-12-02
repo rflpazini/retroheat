@@ -28,6 +28,7 @@ import {
 import { TrendPill } from '@/components/TrendPill'
 import { Window } from '@/components/Window'
 import { CRTScreen } from '@/components/CRTScreen'
+import { GameAbout } from '@/components/GameAbout'
 import { OwnControl, SaveButton, ShelfInvite } from '@/components/ShelfControls'
 import { LoadError, Message } from '@/components/States'
 
@@ -201,24 +202,7 @@ export function Game() {
               </p>
             )}
 
-            {info?.about && (
-              <p className="mt-4 text-[0.8rem] leading-relaxed">
-                {info.about}
-                {info.about_url && (
-                  <>
-                    {' '}
-                    <a
-                      href={info.about_url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="whitespace-nowrap text-[0.65rem] underline opacity-70"
-                    >
-                      Wikipedia, CC BY-SA
-                    </a>
-                  </>
-                )}
-              </p>
-            )}
+            <GameAbout info={info} className="mt-4 text-[0.8rem] leading-relaxed" />
 
             {info?.trivia && (
               <p className="bevel-in mt-4 border-2 border-[var(--border)] p-2.5 text-[0.75rem]">

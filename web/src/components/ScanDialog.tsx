@@ -6,12 +6,13 @@ import { DEFAULT_REGION, isRegion, regionFromBarcode } from '@/lib/region'
 import { dollarSign } from '@/lib/currency'
 import { useWedge } from '@/lib/wedge'
 import { useJson } from '@/lib/data'
+import { today } from '@/lib/day'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
 import { usePriceIndex } from '@/lib/prices'
 import { browserScanDeps, beep, cameraProblem, stopStream, torchOf, type Detector, type ScanDeps } from '@/lib/scanner'
 import { rank } from '@/lib/search'
-import { MAX_PAID_CENTS } from '@/lib/shelf'
+import { MAX_PAID_CENTS, type CollectionItem } from '@/lib/shelf'
 import {
   CONDITIONS,
   CONDITION_LABELS,
@@ -21,8 +22,10 @@ import {
   type CatalogGame,
   type Condition,
   type Edition,
+  type GameDetail,
 } from '@/lib/types'
 import { defaultRing, macButton, macField } from '@/components/mac'
+import { GameAbout } from '@/components/GameAbout'
 
 const toggle = (active: boolean) =>
   `press border-2 border-[var(--border)] px-3 py-1 text-xs font-semibold ${
@@ -48,6 +51,21 @@ interface Added {
   edition: Edition | null
 }
 
+/** What a scan does on the shelf: puts a copy on it, or takes one off. */
+type Mode = 'add' | 'out'
+
+/** A copy the store has named, so a sale or a removal can address it. */
+type ShelfCopy = CollectionItem & { id: string }
+
+interface TakenOut {
+  key: string
+  copyId: string
+  title: string
+  condition: Condition
+  /** What it sold for, null when no price was given; null as a whole when it was removed without a sale. */
+  sale: { cents: number | null } | null
+}
+
 /** A box sent to the counter: its title, or null for a code the catalog does not know yet. */
 interface Counted {
   key: string
@@ -61,6 +79,11 @@ interface Counted {
  * the next box, so a whole shelf goes in one sitting. A barcode the catalog
  * does not know is paired by hand, once, and remembered. Built like the other
  * account windows, a System 7 movable modal, because it opens from a menu.
+ *
+ * Switched to Take Out, a scan finds the copies of that game on the shelf
+ * instead, and the one leaving is recorded as sold (the default, since a
+ * sale is worth keeping) or, if asked twice, removed without a record. The
+ * camera, a photo, a typed number and a reader all reach either mode.
  *
  * Given onCode, it scans to the Price check counter instead: every box it
  * reads goes to onCode and the camera stays on for the next one, with no
@@ -94,6 +117,9 @@ export function ScanDialog({
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
   const [undoing, setUndoing] = useState<Set<string>>(() => new Set())
   const [counted, setCounted] = useState<Counted[]>([])
+  // Every opening starts on Add; the choice is shown only while the camera is up.
+  const [mode, setMode] = useState<Mode>('add')
+  const [takenOut, setTakenOut] = useState<TakenOut[]>([])
 
   const windowRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -344,16 +370,63 @@ export function ScanDialog({
     }
     const key = row.id ?? `added-${game.id}-${row.added_at}`
     setAdded((list) => [{ key, copyId: row.id, title: game.title, condition, edition: hit.variant }, ...list])
+    landed(step)
+  }
+
+  // A write for this box went through: a code paired by hand is remembered,
+  // and the camera comes back for the next box.
+  function landed(step: Found) {
+    const { game, code } = step
     if (step.paired && code) setPairs((p) => new Map(p).set(code, game.id))
-    // Back to the camera only from the step this add began on: a person who
+    // Back to the camera only from the step this write began on: a person who
     // went on to the next box while the write was on its way keeps that box.
-    // Focus goes to the window, not Done, so a second Return closes nothing.
+    // Focus goes to the window, not Done, so a second Return closes nothing
+    // and a reader's next scan is heard.
     if (phaseRef.current === step) {
       setPhase((p) => (p === step ? { kind: 'scanning' } : p))
       requestAnimationFrame(() => windowRef.current?.focus())
     }
     // The pairing needs no wait; a failure says so on the status strip.
     if (step.paired && code) void account.saveBarcodePair(code, game.id)
+  }
+
+  // A sale goes through the same write as Get Info's Sold box: the copy
+  // keeps everything it had and gains what it sold for and the day.
+  async function sell(step: Found, copy: ShelfCopy, cents: number | null) {
+    const sold = await account.updateCopy(copy.id, { sold_cents: cents, sold_on: today() })
+    if (!sold) {
+      setNotice(`${step.game.title} was not marked sold; the status strip says why.`)
+      return
+    }
+    setTakenOut((list) => [
+      { key: copy.id, copyId: copy.id, title: step.game.title, condition: copy.condition, sale: { cents } },
+      ...list,
+    ])
+    landed(step)
+  }
+
+  async function takeOff(step: Found, copy: ShelfCopy) {
+    const removed = await account.removeCopy(copy.id)
+    if (!removed) {
+      setNotice(`${step.game.title} was not taken off the shelf; the status strip says why.`)
+      return
+    }
+    setTakenOut((list) => [{ key: copy.id, copyId: copy.id, title: step.game.title, condition: copy.condition, sale: null }, ...list])
+    landed(step)
+  }
+
+  // A sale is put back by forgetting it; the row leaves once the store agrees.
+  async function unsell(item: TakenOut) {
+    const { copyId } = item
+    setUndoing((s) => new Set(s).add(copyId))
+    const restored = await account.updateCopy(copyId, { sold_cents: null, sold_on: null })
+    setUndoing((s) => {
+      const next = new Set(s)
+      next.delete(copyId)
+      return next
+    })
+    if (restored) setTakenOut((list) => list.filter((t) => t.key !== item.key))
+    else setNotice(`The sale of ${item.title} was not undone; the status strip says why.`)
   }
 
   // The row leaves the list only once the copy has left the shelf.
@@ -378,7 +451,9 @@ export function ScanDialog({
         ? camera.text
         : camera.kind === 'starting' || !reader || !settled
           ? 'Starting the camera…'
-          : 'Point the camera at the barcode on the back of the case.'
+          : mode === 'out'
+            ? 'Point the camera at the barcode of the box leaving the shelf.'
+            : 'Point the camera at the barcode on the back of the case.'
 
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto p-3 pt-10 sm:p-4 sm:pt-16">
@@ -401,6 +476,17 @@ export function ScanDialog({
         <div className="space-y-3 p-4">
           {/* The video stays mounted while a step is up, so the camera resumes at once. */}
           <div className={phase.kind === 'scanning' ? 'space-y-3' : 'hidden'}>
+            {/* The counter never writes to the shelf, so it has nothing to switch. */}
+            {!onCode && (
+              <div className="flex" role="group" aria-label="What a scan does">
+                <button type="button" aria-pressed={mode === 'add'} className={toggle(mode === 'add')} onClick={() => setMode('add')}>
+                  Add
+                </button>
+                <button type="button" aria-pressed={mode === 'out'} className={toggle(mode === 'out')} onClick={() => setMode('out')}>
+                  Take Out
+                </button>
+              </div>
+            )}
             <div className="bevel-in relative aspect-[4/3] w-full overflow-hidden border-2 border-[var(--border)] bg-black">
               <video ref={videoRef} className="size-full object-cover" muted playsInline autoPlay aria-label="Camera" />
               {camera.kind === 'live' && (
@@ -429,7 +515,21 @@ export function ScanDialog({
             </p>
           )}
 
-          {phase.kind === 'found' && (
+          {phase.kind === 'found' && mode === 'out' && (
+            <TakeOut
+              key={`${phase.code}:${phase.game.id}`}
+              game={phase.game}
+              hit={phase.hit}
+              code={phase.code}
+              copies={account.copiesOf(phase.game.id).filter((c): c is ShelfCopy => c.id != null)}
+              onSell={(copy, cents) => sell(phase, copy, cents)}
+              onRemove={(copy) => takeOff(phase, copy)}
+              onSkip={backToScanning}
+              onWrongGame={phase.code ? () => setPhase({ kind: 'unknown', code: phase.code! }) : undefined}
+            />
+          )}
+
+          {phase.kind === 'found' && mode === 'add' && (
             <Confirm
               key={`${phase.code}:${phase.game.id}`}
               game={phase.game}
@@ -553,7 +653,92 @@ export function ScanDialog({
               </ul>
             </div>
           )}
+
+          {takenOut.length > 0 && (
+            <div className="border-t-2 border-dotted border-[var(--input)] pt-3">
+              <p className="eyebrow mb-1.5">Taken out this session · {takenOut.length}</p>
+              <ul className="divide-y divide-dotted divide-[var(--input)]" aria-label="Taken out this session">
+                {takenOut.map((t) => (
+                  <li key={t.key} className="flex items-center justify-between gap-3 py-1.5 text-xs">
+                    <span className="min-w-0">
+                      <span className="font-semibold">{t.title}</span>
+                      <span className="eyebrow ml-2">
+                        {CONDITION_LABELS[t.condition]} ·{' '}
+                        {t.sale === null ? 'removed' : t.sale.cents === null ? 'sold' : `sold for ${moneyExact(t.sale.cents)}`}
+                      </span>
+                    </span>
+                    {/* A removal keeps nothing to put back; a sale is undone by forgetting it. */}
+                    {t.sale && (
+                      <button
+                        type="button"
+                        className={macButton}
+                        disabled={undoing.has(t.copyId)}
+                        onClick={() => void unsell(t)}
+                        aria-label={`Undo sale of ${t.title}`}
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** A price typed in dollars: its cents, null for an empty field, or what is wrong with it in the site's words. */
+function readPrice(text: string, what: string): { cents: number | null } | { problem: string } {
+  if (!text.trim()) return { cents: null }
+  const cents = parseMoney(text)
+  if (cents === null) return { problem: `Type ${what} like 12.50, or leave it empty.` }
+  if (cents > MAX_PAID_CENTS) return { problem: `That is more than the shelf can record (${moneyExact(MAX_PAID_CENTS)}).` }
+  return { cents }
+}
+
+/**
+ * The box in hand: its cover, its name and printing, and the year, publisher
+ * and genre that tell one game from another of the same name. What a step
+ * asks goes beside it as children.
+ */
+function BoxHeading({
+  game,
+  hit,
+  code,
+  note,
+  children,
+}: {
+  game: CatalogGame
+  hit: BarcodeHit
+  code: string | null
+  note?: React.ReactNode
+  children?: React.ReactNode
+}) {
+  const facts = [game.info?.year, game.info?.publisher, game.info?.genre].filter(Boolean).join(' · ')
+  return (
+    <div className="flex gap-4">
+      <span className="bevel flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden border-2 border-[var(--border)] bg-[var(--secondary)]">
+        {game.info?.cover_url ? (
+          <img src={game.info.cover_url} alt="" className="size-full object-cover" loading="lazy" />
+        ) : (
+          <ScanBarcode className="size-6" aria-hidden />
+        )}
+      </span>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div>
+          <p className="pixel text-[0.6rem] leading-relaxed">{game.title}</p>
+          <p className="eyebrow mt-1">
+            {PLATFORM_SHORT[game.platform]}
+            {hit.variant && ` · ${EDITION_LABELS[hit.variant]}`}
+            {code && ` · ${formatBarcode(code)}`}
+          </p>
+          {facts && <p className="mt-1 text-[0.65rem] text-[var(--muted-foreground)]">{facts}</p>}
+          {note}
+        </div>
+        {children}
       </div>
     </div>
   )
@@ -588,6 +773,9 @@ function Confirm({
   // moment finds the write already under way and adds nothing.
   const pending = useRef(false)
   const addRef = useRef<HTMLButtonElement>(null)
+  // The about is in the game's own file, not the catalog: it comes when it
+  // comes, and a box offline or without one adds just the same.
+  const detail = useJson<GameDetail>(`games/${game.id}.json`)
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => addRef.current?.focus())
@@ -597,22 +785,15 @@ function Confirm({
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (pending.current) return
-    let cents: number | null = null
-    if (paid.trim()) {
-      cents = parseMoney(paid)
-      if (cents === null) {
-        setProblem('Type a price like 12.50, or leave it empty.')
-        return
-      }
-      if (cents > MAX_PAID_CENTS) {
-        setProblem(`That is more than the shelf can record (${moneyExact(MAX_PAID_CENTS)}).`)
-        return
-      }
+    const read = readPrice(paid, 'a price')
+    if ('problem' in read) {
+      setProblem(read.problem)
+      return
     }
     pending.current = true
     setBusy(true)
     try {
-      await onAdd(condition, cents)
+      await onAdd(condition, read.cents)
     } finally {
       pending.current = false
       setBusy(false)
@@ -623,72 +804,62 @@ function Confirm({
   const count = held.length
   return (
     <form onSubmit={submit} className="space-y-3" aria-label={`Add ${game.title}`}>
-      <div className="flex gap-4">
-        <span className="bevel flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden border-2 border-[var(--border)] bg-[var(--secondary)]">
-          {game.info?.cover_url ? (
-            <img src={game.info.cover_url} alt="" className="size-full object-cover" loading="lazy" />
-          ) : (
-            <ScanBarcode className="size-6" aria-hidden />
-          )}
-        </span>
-        <div className="min-w-0 flex-1 space-y-3">
-          <div>
-            <p className="pixel text-[0.6rem] leading-relaxed">{game.title}</p>
-            <p className="eyebrow mt-1">
-              {PLATFORM_SHORT[game.platform]}
-              {hit.variant && ` · ${EDITION_LABELS[hit.variant]}`}
-              {code && ` · ${formatBarcode(code)}`}
+      <BoxHeading
+        game={game}
+        hit={hit}
+        code={code}
+        note={
+          count > 0 && (
+            <p className="mt-1 text-xs">
+              Already on your shelf: {count} {count === 1 ? 'copy' : 'copies'} (
+              {[...new Set(held)].map((c) => CONDITION_LABELS[c]).join(', ')})
             </p>
-            {count > 0 && (
-              <p className="mt-1 text-xs">
-                Already on your shelf: {count} {count === 1 ? 'copy' : 'copies'} (
-                {[...new Set(held)].map((c) => CONDITION_LABELS[c]).join(', ')})
-              </p>
-            )}
-          </div>
-
-          <div className="flex" role="group" aria-label="Condition">
-            {CONDITIONS.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={condition === c}
-                className={toggle(condition === c)}
-                onClick={() => setCondition(c)}
-              >
-                {CONDITION_LABELS[c]}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-            <label className="block">
-              <span className="eyebrow mb-1 block">Paid</span>
-              <span className="flex items-center gap-1.5">
-                <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                  {dollarSign()}
-                </span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={paid}
-                  onChange={(e) => {
-                    setPaid(e.target.value)
-                    setProblem(null)
-                  }}
-                  aria-label={`Paid for ${game.title}, in dollars`}
-                  placeholder="0.00"
-                  className={`${macField} tabular w-24 text-right`}
-                />
-              </span>
-            </label>
-            <p className="eyebrow flex items-center gap-1.5 pb-2">
-              <span className="size-2 border border-[var(--border)]" style={{ background: conditionColor(condition) }} aria-hidden />
-              {price === null ? 'no price at this condition' : `asking ${moneyExact(price)} today`}
-            </p>
-          </div>
+          )
+        }
+      >
+        <div className="flex" role="group" aria-label="Condition">
+          {CONDITIONS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={condition === c}
+              className={toggle(condition === c)}
+              onClick={() => setCondition(c)}
+            >
+              {CONDITION_LABELS[c]}
+            </button>
+          ))}
         </div>
-      </div>
+
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <label className="block">
+            <span className="eyebrow mb-1 block">Paid</span>
+            <span className="flex items-center gap-1.5">
+              <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
+                {dollarSign()}
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={paid}
+                onChange={(e) => {
+                  setPaid(e.target.value)
+                  setProblem(null)
+                }}
+                aria-label={`Paid for ${game.title}, in dollars`}
+                placeholder="0.00"
+                className={`${macField} tabular w-24 text-right`}
+              />
+            </span>
+          </label>
+          <p className="eyebrow flex items-center gap-1.5 pb-2">
+            <span className="size-2 border border-[var(--border)]" style={{ background: conditionColor(condition) }} aria-hidden />
+            {price === null ? 'no price at this condition' : `asking ${moneyExact(price)} today`}
+          </p>
+        </div>
+      </BoxHeading>
+
+      <GameAbout info={detail.status === 'ready' ? detail.data.info : undefined} compact className="text-xs leading-relaxed" />
 
       {problem && (
         <p role="alert" className="text-xs font-semibold text-[var(--destructive)]">
@@ -711,6 +882,206 @@ function Confirm({
           </button>
         </span>
       </div>
+    </form>
+  )
+}
+
+/** What tells two copies of one game apart: shape, printing, release and what was paid. */
+function copyLine(copy: ShelfCopy, game: CatalogGame): string {
+  return [
+    CONDITION_LABELS[copy.condition],
+    copy.edition ? EDITION_LABELS[copy.edition] : null,
+    copy.region ?? game.region,
+    copy.paid_cents != null ? `paid ${moneyExact(copy.paid_cents)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/**
+ * A box leaving the shelf: which of the game's copies it is, and whether it
+ * sold. Selling is the default, since a sale is kept under Sold with what it
+ * made; taking a copy off without one is there too, behind a second question,
+ * because it keeps no record at all. The copies are the shelf as the box was
+ * scanned, so a write on its way does not empty the list under the buttons.
+ */
+function TakeOut({
+  game,
+  hit,
+  code,
+  copies: shelf,
+  onSell,
+  onRemove,
+  onSkip,
+  onWrongGame,
+}: {
+  game: CatalogGame
+  hit: BarcodeHit
+  code: string | null
+  copies: ShelfCopy[]
+  onSell: (copy: ShelfCopy, cents: number | null) => Promise<void>
+  onRemove: (copy: ShelfCopy) => Promise<void>
+  onSkip: () => void
+  onWrongGame?: () => void
+}) {
+  const [copies] = useState(shelf)
+  // The copy scanned in from this very box, else one of the printing scanned, else the oldest.
+  const [picked, setPicked] = useState(
+    () => (copies.find((c) => code && c.barcode === code) ?? copies.find((c) => c.edition === hit.variant) ?? copies[0])?.id,
+  )
+  const [soldFor, setSoldFor] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // Set before the first await, so a second Return finds the write under way.
+  const pending = useRef(false)
+  const soldRef = useRef<HTMLInputElement>(null)
+  const okRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const copy = copies.find((c) => c.id === picked)
+
+  // The price is what a sale needs, so the field takes the focus; with nothing to take out, OK does.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => (soldRef.current ?? okRef.current)?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  useEffect(() => {
+    if (!confirming) return
+    const frame = requestAnimationFrame(() => cancelRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [confirming])
+
+  async function write(fn: () => Promise<void>) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    try {
+      await fn()
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!copy || confirming) return
+    const read = readPrice(soldFor, 'what it sold for')
+    if ('problem' in read) {
+      setProblem(read.problem)
+      return
+    }
+    await write(() => onSell(copy, read.cents))
+  }
+
+  if (copies.length === 0) {
+    return (
+      <form onSubmit={(e) => e.preventDefault()} className="space-y-3" aria-label={`Take out ${game.title}`}>
+        <BoxHeading game={game} hit={hit} code={code}>
+          <p className="text-xs">No copy of {game.title} is on your shelf.</p>
+        </BoxHeading>
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+          {onWrongGame && (
+            <button type="button" className={`${macButton} mr-auto`} onClick={onWrongGame}>
+              Wrong Game…
+            </button>
+          )}
+          <span className={defaultRing}>
+            <button ref={okRef} type="button" className={macButton} onClick={onSkip}>
+              OK
+            </button>
+          </span>
+        </div>
+      </form>
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3" aria-label={`Take out ${game.title}`}>
+      <BoxHeading game={game} hit={hit} code={code} />
+
+      <div role="radiogroup" aria-labelledby="takeout-copies">
+        <p id="takeout-copies" className="eyebrow mb-1">
+          {copies.length === 1 ? 'On your shelf' : `${copies.length} copies on your shelf · which one is leaving?`}
+        </p>
+        {copies.map((c) => (
+          <label key={c.id} className="flex items-center gap-2 py-1 text-xs">
+            <input
+              type="radio"
+              name="takeout-copy"
+              value={c.id}
+              checked={picked === c.id}
+              onChange={() => setPicked(c.id)}
+              className="accent-[var(--foreground)]"
+            />
+            <span className="size-2 shrink-0 border border-[var(--border)]" style={{ background: conditionColor(c.condition) }} aria-hidden />
+            {copyLine(c, game)}
+          </label>
+        ))}
+      </div>
+
+      <div>
+        <label className="block">
+          <span className="eyebrow mb-1 block">Sold for</span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
+              {dollarSign()}
+            </span>
+            <input
+              ref={soldRef}
+              type="text"
+              inputMode="decimal"
+              value={soldFor}
+              onChange={(e) => {
+                setSoldFor(e.target.value)
+                setProblem(null)
+              }}
+              aria-label="Sold for, in dollars"
+              placeholder="0.00"
+              className={`${macField} tabular w-24 text-right`}
+            />
+          </span>
+        </label>
+        <p className="mt-1.5 text-[0.65rem] text-[var(--muted-foreground)]">
+          Recorded as sold today. A sold copy leaves the shelf value and shows under Sold with what it made.
+        </p>
+      </div>
+
+      {problem && (
+        <p role="alert" className="text-xs font-semibold text-[var(--destructive)]">
+          {problem}
+        </p>
+      )}
+
+      {confirming ? (
+        <div className="bevel-in space-y-3 border-2 border-[var(--border)] p-2.5">
+          <p className="text-xs">Take this copy off the shelf without recording a sale? What you paid for it goes too.</p>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <span className={defaultRing}>
+              <button ref={cancelRef} type="button" className={macButton} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </span>
+            <button type="button" className={macButton} disabled={busy} onClick={() => copy && void write(() => onRemove(copy))}>
+              Remove
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+          <button type="button" className={`${macButton} mr-auto`} onClick={() => setConfirming(true)}>
+            Remove from Shelf…
+          </button>
+          <button type="button" className={macButton} onClick={onSkip}>
+            Skip
+          </button>
+          <span className={defaultRing}>
+            <button type="submit" className={macButton} disabled={busy}>
+              Record Sale
+            </button>
+          </span>
+        </div>
+      )}
     </form>
   )
 }

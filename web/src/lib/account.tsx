@@ -66,7 +66,8 @@ export interface Account {
   addCopy: (gameId: string, condition: Condition, extra?: AddCopyExtra) => Promise<CollectionItem | null>
   /** Puts many copies on the shelf (an import) and says how many landed; throws with the store's words when it fails. */
   addCopies: (copies: NewCopy[]) => Promise<number>
-  updateCopy: (copyId: string, patch: CopyPatch) => Promise<void>
+  /** Changes a copy; true once the store has saved it, false when it did not (the status strip says why) or nothing was there. */
+  updateCopy: (copyId: string, patch: CopyPatch) => Promise<boolean>
   /** Takes a copy off the shelf; true once the store has deleted it, false when it did not (the status strip says why) or nothing was there. */
   removeCopy: (copyId: string) => Promise<boolean>
   /** Records what a copy cost, or forgets it with null. */
@@ -139,7 +140,7 @@ const disabled: Account = {
   setOwned: noop,
   addCopy: async () => null,
   addCopies: async () => 0,
-  updateCopy: noop,
+  updateCopy: async () => false,
   removeCopy: async () => false,
   setPaid: noop,
   pendingAdd: null,
@@ -640,23 +641,24 @@ function AccountState({
   // value, or its failure, over a later one.
   const copySeq = useRef(new Map<string, number>())
   const updateCopy = useCallback(
-    async (copyId: string, patch: CopyPatch) => {
+    async (copyId: string, patch: CopyPatch): Promise<boolean> => {
       const seq = (copySeq.current.get(copyId) ?? 0) + 1
       copySeq.current.set(copyId, seq)
       const r = await ready()
-      if (!r || inFlight.current.has(copyId)) return
+      if (!r || inFlight.current.has(copyId)) return false
       const before = r.shelf.get(copyId)
-      if (!before) return
+      if (!before) return false
       patchShelf((next) => next.set(copyId, { ...before, ...patch }))
       try {
         await r.b.updateCopy(copyId, patch)
-        if (copySeq.current.get(copyId) !== seq) return
-        setError(null)
+        if (copySeq.current.get(copyId) === seq) setError(null)
+        return true
       } catch (e) {
-        if (copySeq.current.get(copyId) !== seq) return
+        if (copySeq.current.get(copyId) !== seq) return false
         // Put back this one copy, not the whole shelf as it was.
         patchShelf((next) => next.set(copyId, before))
         setError(messageOf(e))
+        return false
       }
     },
     [ready, patchShelf],
@@ -697,7 +699,8 @@ function AccountState({
           setError(COPIES_MIGRATION)
           return
         }
-        return updateCopy(first.id, { condition })
+        await updateCopy(first.id, { condition })
+        return
       }
       if (copies.length === 0) return
       if (!supported(cur)) {
@@ -709,7 +712,12 @@ function AccountState({
     [addCopy, updateCopy, removeCopy],
   )
 
-  const setPaid = useCallback((copyId: string, cents: number | null) => updateCopy(copyId, { paid_cents: cents }), [updateCopy])
+  const setPaid = useCallback(
+    async (copyId: string, cents: number | null) => {
+      await updateCopy(copyId, { paid_cents: cents })
+    },
+    [updateCopy],
+  )
 
   // Stable, so the windows' mount effects do not re-run on every provider render.
   const dismissAdd = useCallback(() => setPendingAdd(null), [])
