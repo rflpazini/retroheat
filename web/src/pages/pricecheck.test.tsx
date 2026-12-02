@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { resetCache } from '../lib/data'
+import { money } from '../lib/format'
+import type { BarcodeIndexFile } from '../lib/barcode'
+import type { CatalogFile, PriceIndexFile } from '../lib/types'
+import { PriceCheck } from './PriceCheck'
+
+const dataDir = path.resolve(__dirname, '../../../data')
+const present = fs.existsSync(path.join(dataDir, 'barcodes.json'))
+
+function serveLocalData() {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
+    const file = path.join(dataDir, rel)
+    if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
+    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+  })
+}
+
+const read = <T,>(rel: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, rel), 'utf8')) as T
+
+/** A barcode in the real index whose game has a complete-copy price today. */
+function pricedCode(): { code: string; title: string; cib: number } | null {
+  if (!present) return null
+  const codes = read<BarcodeIndexFile>('barcodes.json').codes
+  const prices = read<PriceIndexFile>('prices.json').games
+  const titles = new Map(read<CatalogFile>('catalog.json').games.map((g) => [g.id, g.title]))
+  for (const [code, { id, variant }] of Object.entries(codes)) {
+    const cib = prices[id]?.prices.cib
+    if (!variant && cib && code.startsWith('0') && titles.has(id)) return { code, title: titles.get(id)!, cib }
+  }
+  return null
+}
+
+function renderCheck(route = '/check') {
+  return render(
+    <MemoryRouter initialEntries={[route]}>
+      <Routes>
+        <Route path="/check" element={<PriceCheck />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe.skipIf(!present)('the price check counter', () => {
+  const hit = pricedCode()
+
+  beforeEach(() => {
+    resetCache()
+    serveLocalData()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it('prices a typed barcode and says the most to pay for the margin wanted', async () => {
+    if (!hit) return
+    renderCheck()
+    const user = userEvent.setup()
+    // The 12 digits printed on a US box, as a person would type them.
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code.slice(1)}{Enter}`)
+
+    const item = (await screen.findByRole('link', { name: hit.title })).closest('li')!
+    expect(within(item).getByText(money(hit.cib))).toBeDefined()
+    // 30% over cost by default, no fees: the most to pay is the price over 1.3.
+    expect(within(item).getAllByText(money(Math.floor(hit.cib / 1.3))).length).toBeGreaterThan(0)
+
+    await user.type(within(item).getByRole('textbox', { name: `Asked for ${hit.title}` }), '10{Enter}')
+    await waitFor(() => expect(within(item).getByText(money(hit.cib - 1000))).toBeDefined())
+  })
+
+  it('takes a Bluetooth reader in keyboard mode with no field focused', async () => {
+    if (!hit) return
+    renderCheck()
+    const user = userEvent.setup()
+    // One box typed first, so the lists the reader is matched against have loaded.
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
+    await screen.findByRole('link', { name: hit.title })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    // A reader sends its keys a few milliseconds apart and ends with Enter;
+    // dispatched in one go, these arrive faster still.
+    for (const key of [...hit.code.slice(1), 'Enter']) fireEvent.keyDown(window, { key })
+    await waitFor(() => expect(screen.getAllByRole('link', { name: hit.title })).toHaveLength(2))
+  })
+
+  it('opens with the box a scan elsewhere on the site sent it', async () => {
+    if (!hit) return
+    renderCheck(`/check?code=${hit.code}`)
+    expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
+  })
+
+  it('asks which game an unknown box is, and prices it once picked', async () => {
+    if (!hit) return
+    renderCheck()
+    const user = userEvent.setup()
+    // A valid UPC no box in the catalog carries.
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '012345678905{Enter}')
+    expect(await screen.findByText(/not in the catalog yet/i, { selector: 'p[role="status"]' })).toBeDefined()
+    await user.type(screen.getByRole('textbox', { name: /which game is it/i }), hit.title)
+    const picks = await screen.findAllByRole('button', { name: new RegExp(`^${hit.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) })
+    await user.click(picks[0])
+    expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
+  })
+
+  it('refuses what is not a product barcode', async () => {
+    renderCheck()
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '12345{Enter}')
+    expect(await screen.findByText(/not a product barcode/i)).toBeDefined()
+  })
+})

@@ -1,0 +1,84 @@
+import { useEffect, useRef } from 'react'
+import { normalizeBarcode } from '@/lib/barcode'
+
+/*
+  The cheap Bluetooth and USB barcode readers sold for shops are keyboards
+  as far as the computer is concerned ("HID" or "keyboard wedge" mode): a
+  scan types the digits under the bars and presses Enter. No driver, no
+  permission and no camera, on a laptop, an Android phone or an iPhone.
+
+  Telling a scan from a person typing is a matter of speed. A reader sends
+  its keys a few milliseconds apart; the fastest typist leaves well over
+  sixty between two digits. So a run of digits that arrives that fast and
+  ends in Enter (or Tab, which some readers send instead) is a barcode, and
+  anything slower is a person, whose keys go on to wherever they were going.
+*/
+
+/** The longest pause between two keys of one scan. Readers send them 5 to 30 ms apart; people, 80 ms and up. */
+export const SCAN_GAP_MS = 60
+
+/** Fewer digits than a UPC-E is not a product barcode. */
+const MIN_DIGITS = 8
+
+export interface Wedge {
+  /** Feeds one key; true when it ended a scan, so the caller can keep Enter from also submitting a form. */
+  feed(key: string, at: number): boolean
+}
+
+/** A detector that calls onCode with the 13-digit form of each scan it recognises. */
+export function createWedge(onCode: (code: string) => void, gapMs = SCAN_GAP_MS): Wedge {
+  let digits = ''
+  let last = -Infinity
+  return {
+    feed(key, at) {
+      const quick = at - last <= gapMs
+      if (/^\d$/.test(key)) {
+        digits = quick ? digits + key : key
+        last = at
+        return false
+      }
+      if ((key === 'Enter' || key === 'Tab') && quick && digits.length >= MIN_DIGITS) {
+        const code = normalizeBarcode(digits)
+        digits = ''
+        if (code) {
+          onCode(code)
+          return true
+        }
+        return false
+      }
+      digits = ''
+      return false
+    },
+  }
+}
+
+/** Whether a key is going into something a person types in, where a reader's keys are theirs to handle. */
+export function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+/**
+ * Listens for a barcode reader anywhere on the page while enabled. Keys
+ * aimed at a text field are left alone: a field that wants a barcode reads
+ * the typed digits and the Enter itself, the way every form already does.
+ */
+export function useWedge(onCode: (code: string) => void, enabled = true): void {
+  const handler = useRef(onCode)
+  useEffect(() => {
+    handler.current = onCode
+  }, [onCode])
+
+  useEffect(() => {
+    if (!enabled) return
+    const wedge = createWedge((code) => handler.current(code))
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditable(e.target)) return
+      if (wedge.feed(e.key, e.timeStamp)) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [enabled])
+}

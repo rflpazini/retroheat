@@ -86,6 +86,7 @@ export function MenuBar({
         { label: 'Find Game…', shortcut: keys, onSelect: onSearch },
         'separator',
         { label: 'Open Trending', onSelect: () => navigate('/') },
+        { label: 'Price Check', onSelect: () => navigate('/check') },
         ...shelfItems,
         ...fileItems,
         'separator',

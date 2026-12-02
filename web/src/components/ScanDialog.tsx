@@ -4,6 +4,7 @@ import { useAccount } from '@/lib/account'
 import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeHit, type BarcodeIndexFile } from '@/lib/barcode'
 import { DEFAULT_REGION, isRegion, regionFromBarcode } from '@/lib/region'
 import { dollarSign } from '@/lib/currency'
+import { useWedge } from '@/lib/wedge'
 import { useJson } from '@/lib/data'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
@@ -195,6 +196,11 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
       return true
     },
     [index, indexFile, pairs, byId],
+  )
+  // A barcode reader in keyboard mode works while the camera is open too.
+  useWedge(
+    useCallback((code: string) => void resolve(code), [resolve]),
+    true,
   )
   // The loop reads through this, so new pairings or a late index do not
   // restart it and lose a read halfway through its confirmation.
