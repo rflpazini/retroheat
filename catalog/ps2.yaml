@@ -3938,12 +3938,28 @@ games:
   # pass with -audit before they are trusted.
   - id: need-for-speed-underground-ps2
     title: "Need for Speed: Underground"
+    info:
+      developer: "EA Jawbreaker"
+      publisher: "Electronic Arts"
+      year: 2003
+      genre: "Racing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/5/52/Need_for_Speed_Underground_cover.jpg"
+      about: "Need for Speed: Underground is a 2003 racing video game and the seventh installment in the Need for Speed series following Hot Pursuit 2 (2002). It was developed by EA Black Box and published by Electronic Arts."
+      about_url: "https://en.wikipedia.org/wiki/Need_for_Speed:_Underground"
     shelf_only: true
     ebay:
       query: "Need for Speed Underground (ps2, \"playstation 2\")"
       negative: ["underground 2", "rivals", "tony hawk", "xbox", "gamecube", "pc", "gba", "game boy"]
   - id: need-for-speed-underground-2-ps2
     title: "Need for Speed: Underground 2"
+    info:
+      developer: "EA Vancouver"
+      publisher: "Electronic Arts"
+      year: 2004
+      genre: "Racing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/1/10/Nfsu2-win-cover.jpg"
+      about: "Need for Speed: Underground 2 is a 2004 racing video game developed by EA Black Box and published by Electronic Arts. It is the eighth installment in the Need for Speed series and the direct sequel to Need for Speed: Underground."
+      about_url: "https://en.wikipedia.org/wiki/Need_for_Speed:_Underground_2"
     shelf_only: true
     ebay:
       query: "Need for Speed Underground 2 (ps2, \"playstation 2\")"
@@ -3951,18 +3967,42 @@ games:
       require: ["underground 2"]
   - id: need-for-speed-carbon-ps2
     title: "Need for Speed: Carbon"
+    info:
+      developer: "EA Vancouver"
+      publisher: "Electronic Arts"
+      year: 2006
+      genre: "Racing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/a/a4/Need_for_Speed_Carbon_Game_Cover.jpg"
+      about: "Need for Speed: Carbon is a 2006 racing video game and the tenth installment in the Need for Speed series."
+      about_url: "https://en.wikipedia.org/wiki/Need_for_Speed:_Carbon"
     shelf_only: true
     ebay:
       query: "Need for Speed Carbon (ps2, \"playstation 2\")"
       negative: ["own the city", "psp", "xbox", "wii", "gamecube", "ps3", "pc", "nintendo ds", "gba"]
   - id: spider-man-ps2
     title: "Spider-Man"
+    info:
+      developer: "Gray Matter Interactive"
+      publisher: "Activision"
+      year: 2002
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/c/c8/Spider-Man_%282002_video_game%29_cover.jpg"
+      about: "Spider-Man is a 2002 action-adventure game based on the 2002 film of the same name. It was released for the PlayStation 2, Xbox, Nintendo GameCube, Microsoft Windows, and Game Boy Advance on April 16, 2002, in North America, and June 7, 2002 in Europe."
+      about_url: "https://en.wikipedia.org/wiki/Spider-Man_%282002_video_game%29"
     shelf_only: true
     ebay:
       query: "Spider-Man (ps2, \"playstation 2\")"
       negative: ["spider-man 2", "spider-man 3", "spiderman 2", "spiderman 3", "ultimate", "web of shadows", "friend or foe", "shattered dimensions", "xbox", "gamecube", "pc", "ps1", "playstation 1", "dvd", "figure"]
   - id: midnight-club-3-dub-edition-remix-ps2
     title: "Midnight Club 3: DUB Edition Remix"
+    info:
+      developer: "Rockstar San Diego"
+      publisher: "Rockstar Games"
+      year: 2005
+      genre: "Racing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/6/69/Midnight_Club_3_-_DUB_Edition_Coverart.jpg"
+      about: "Midnight Club 3: Dub Edition is a 2005 racing video game developed by Rockstar San Diego and published by Rockstar Games. It is the third installment in the Midnight Club series."
+      about_url: "https://en.wikipedia.org/wiki/Midnight_Club_3:_Dub_Edition"
     shelf_only: true
     ebay:
       query: "Midnight Club 3 DUB Edition Remix (ps2, \"playstation 2\")"
@@ -3970,18 +4010,42 @@ games:
       require: ["remix"]
   - id: ultimate-spider-man-ps2
     title: "Ultimate Spider-Man"
+    info:
+      developer: "Blizzard Albany"
+      publisher: "Activision"
+      year: 2005
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/a/a9/Ultimate_Spider-Man_boxart.jpg"
+      about: "Ultimate Spider-Man is a 2005 action-adventure game based on the Marvel Comics character Spider-Man and the comic book of the same name. The game was published by Activision for the Windows, GameCube, PlayStation 2, Xbox, Nintendo DS, and Game Boy Advance platforms."
+      about_url: "https://en.wikipedia.org/wiki/Ultimate_Spider-Man_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Ultimate Spider-Man (ps2, \"playstation 2\")"
       negative: ["xbox", "gamecube", "pc", "nintendo ds", "gba", "alliance", "comic", "dvd"]
   - id: black-ps2
     title: "Black"
+    info:
+      developer: "Criterion Games"
+      publisher: "Electronic Arts"
+      year: 2006
+      genre: "First-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/a/ad/Black_cover_art.jpg"
+      about: "Black is a 2006 first-person shooter game developed by Criterion Games and published by Electronic Arts (EA) for the PlayStation 2 and Xbox. The player assumes control of Jack Kellar, a US Army special forces soldier being interrogated about his previous missions involving a terrorist operation."
+      about_url: "https://en.wikipedia.org/wiki/Black_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Black (ps2, \"playstation 2\") (criterion, fps, shooter, ea)"
       negative: ["twisted metal", "controller", "console", "memory card", "slim", "cable", "skin", "dvd", "xbox"]
   - id: alone-in-the-dark-the-new-nightmare-ps2
     title: "Alone in the Dark: The New Nightmare"
+    info:
+      developer: "Darkworks"
+      publisher: "Infogrames"
+      year: 2001
+      genre: "Survival horror"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/2/21/Alone_in_the_Dark_A_New_Nightmare.jpg"
+      about: "Alone in the Dark: The New Nightmare is a survival horror video game and the fourth installment and first reboot of the video game series Alone in the Dark, developed by Darkworks and published by Infogrames. The game was released in 2001 on Windows, PlayStation, Dreamcast, and Game Boy Color."
+      about_url: "https://en.wikipedia.org/wiki/Alone_in_the_Dark:_The_New_Nightmare"
     shelf_only: true
     ebay:
       query: "Alone in the Dark New Nightmare (ps2, \"playstation 2\")"
@@ -3989,66 +4053,154 @@ games:
       require: ["new nightmare"]
   - id: constantine-ps2
     title: "Constantine"
+    info:
+      developer: "Bits Studios"
+      publisher: "THQ"
+      year: 2005
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/3/35/Constantine_%28video_game%29.jpg"
+      about: "Constantine is a 2005 action-adventure game developed by Bits Studios, and published by THQ in North America and SCi Games in Europe. The game was released for PlayStation 2, Windows, and Xbox in February/March 2005."
+      about_url: "https://en.wikipedia.org/wiki/Constantine_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Constantine (ps2, \"playstation 2\")"
       negative: ["xbox", "pc", "dvd", "blu-ray", "comic"]
   - id: enter-the-matrix-ps2
     title: "Enter the Matrix"
+    info:
+      developer: "Shiny Entertainment"
+      publisher: "Atari, Inc."
+      year: 2003
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/9/9c/Enter_the_Matrix_Coverart.png"
+      about: "Enter the Matrix is a 2003 action-adventure video game developed by Shiny Entertainment and published by Infogrames under the Atari brand name."
+      about_url: "https://en.wikipedia.org/wiki/Enter_the_Matrix"
     shelf_only: true
     ebay:
       query: "Enter the Matrix (ps2, \"playstation 2\")"
       negative: ["xbox", "gamecube", "pc", "path of neo", "dvd", "blu-ray"]
   - id: ghostbusters-the-video-game-ps2
     title: "Ghostbusters: The Video Game"
+    info:
+      developer: "Terminal Reality"
+      publisher: "Atari, Inc."
+      year: 2009
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/7/74/Ghostbusters_videogame_front2.jpg"
+      about: "Ghostbusters: The Video Game is a 2009 action-adventure third-person shooter video game based on the Ghostbusters media franchise. Terminal Reality developed the Windows, PlayStation 3, and Xbox 360 versions, while Red Fly Studio developed the PlayStation 2, PlayStation Portable, and Wii versions."
+      about_url: "https://en.wikipedia.org/wiki/Ghostbusters:_The_Video_Game"
     shelf_only: true
     ebay:
       query: "Ghostbusters Video Game (ps2, \"playstation 2\")"
       negative: ["xbox", "ps3", "wii", "nintendo ds", "pc", "remastered", "ps4", "switch", "dvd", "blu-ray", "sanctum", "spirits unleashed"]
   - id: the-godfather-ps2
     title: "The Godfather"
+    info:
+      developer: "Visceral Games"
+      publisher: "Electronic Arts"
+      year: 2009
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/0/09/Godfather2gameCover.jpg"
+      about: "The Godfather II is a 2009 action-adventure game developed by EA Redwood Shores and published by Electronic Arts. It was released for Microsoft Windows, PlayStation 3, and Xbox 360 in April."
+      about_url: "https://en.wikipedia.org/wiki/The_Godfather_II_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Godfather (ps2, \"playstation 2\")"
       negative: ["godfather ii", "godfather 2", "blackhand", "xbox", "ps3", "wii", "psp", "pc", "dvd", "blu-ray"]
   - id: gun-ps2
     title: "Gun"
+    info:
+      developer: "Neversoft"
+      publisher: "Activision"
+      year: 2005
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/d/d4/Gun_Coverart.jpg"
+      about: "Gun is a 2005 Western-themed action-adventure video game developed by Neversoft and published by Activision for the PlayStation 2, Xbox, GameCube, Windows, and Xbox 360 as a launch title."
+      about_url: "https://en.wikipedia.org/wiki/Gun_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Gun (ps2, \"playstation 2\")"
       negative: ["gungrave", "skygunner", "gundam", "light gun", "guncon", "gun con", "controller", "time crisis", "xbox", "gamecube", "pc"]
   - id: hitman-blood-money-ps2
     title: "Hitman: Blood Money"
+    info:
+      developer: "IO Interactive"
+      publisher: "Eidos Interactive"
+      year: 2006
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/ba/Hitman_4_artwork.jpg"
+      about: "Hitman: Blood Money is a 2006 stealth video game developed by IO Interactive and published by Eidos Interactive. It was released in May 2006 for Microsoft Windows, PlayStation 2, Xbox and Xbox 360."
+      about_url: "https://en.wikipedia.org/wiki/Hitman:_Blood_Money"
     shelf_only: true
     ebay:
       query: "Hitman Blood Money (ps2, \"playstation 2\")"
       negative: ["xbox", "ps3", "pc", "trilogy", "hd", "ps4", "switch"]
   - id: iron-man-ps2
     title: "Iron Man"
+    info:
+      developer: "Sega Studios San Francisco"
+      publisher: "Sega"
+      year: 2008
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/e/ec/Iron_Man_video_game_cover_art.jpg"
+      about: "Iron Man is an action-adventure video game based on the 2008 movie of the same name as well as the classic iterations of the character."
+      about_url: "https://en.wikipedia.org/wiki/Iron_Man_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Iron Man (ps2, \"playstation 2\")"
       negative: ["iron man 2", "xbox", "ps3", "wii", "psp", "nintendo ds", "dvd", "blu-ray", "figure", "funko"]
   - id: jackass-the-game-ps2
     title: "Jackass: The Game"
+    info:
+      developer: "Sidhe"
+      publisher: "Empire Interactive"
+      year: 2007
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/7/7c/Jackass_Game_front.jpg"
+      about: "Jackass: The Game is a 2007 party video game based on the MTV reality stunt show of the same name. It was developed by Sidhe for the PlayStation 2 and PlayStation Portable, while the Nintendo DS version was developed by Sensory Sweep Studios."
+      about_url: "https://en.wikipedia.org/wiki/Jackass:_The_Game"
     shelf_only: true
     ebay:
       query: "Jackass Game (ps2, \"playstation 2\")"
       negative: ["psp", "nintendo ds", "dvd"]
   - id: the-matrix-path-of-neo-ps2
     title: "The Matrix: Path of Neo"
+    info:
+      developer: "Shiny Entertainment"
+      publisher: "Atari, Inc."
+      year: 2005
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/bf/Pathofneobox.jpg"
+      about: "The Matrix: Path of Neo is a 2005 action-adventure video game developed by Shiny Entertainment and published by Atari. The game was written and co-directed by the Wachowskis, who wrote and directed the first three The Matrix films and the 2003 video game Enter the Matrix, also developed by Shiny Entertainment."
+      about_url: "https://en.wikipedia.org/wiki/The_Matrix:_Path_of_Neo"
     shelf_only: true
     ebay:
       query: "Matrix Path of Neo (ps2, \"playstation 2\")"
       negative: ["xbox", "pc", "dvd", "blu-ray"]
   - id: max-payne-ps2
     title: "Max Payne"
+    info:
+      developer: "Remedy Entertainment"
+      publisher: "Gathering of Developers"
+      year: 2001
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/4/4c/Maxpaynebox.jpg"
+      about: "Max Payne is a 2001 third-person shooter game developed by Remedy Entertainment. It was originally released for Windows by Gathering of Developers in July 2001."
+      about_url: "https://en.wikipedia.org/wiki/Max_Payne_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Max Payne (ps2, \"playstation 2\")"
       negative: ["max payne 2", "fall of max payne", "max payne 3", "xbox", "pc", "ps3", "gba", "dvd", "blu-ray"]
   - id: max-payne-2-the-fall-of-max-payne-ps2
     title: "Max Payne 2: The Fall of Max Payne"
+    info:
+      developer: "Remedy Entertainment"
+      publisher: "Rockstar Games"
+      year: 2003
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/2/21/Max_Payne_2.jpg"
+      about: "Max Payne 2: The Fall of Max Payne is a 2003 third-person shooter game developed by Remedy Entertainment and published by Rockstar Games. It is the sequel to 2001's Max Payne and the second game in the Max Payne series."
+      about_url: "https://en.wikipedia.org/wiki/Max_Payne_2:_The_Fall_of_Max_Payne"
     shelf_only: true
     ebay:
       query: "Max Payne 2 (ps2, \"playstation 2\")"
@@ -4056,60 +4208,140 @@ games:
       require: ["max payne 2"]
   - id: mega-man-x-collection-ps2
     title: "Mega Man X Collection"
+    info:
+      developer: "Capcom"
+      publisher: "Capcom"
+      year: 2006
+      genre: "Action"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/4/46/Mega_Man_X_Collection_Coverart.jpg"
+      about: "Mega Man X Collection is a compilation of video games developed by Capcom. Released on January 10, 2006, exclusively in North America for GameCube and PlayStation 2, Mega Man X Collection contains the first six games in the Mega Man X series, which originated on the Super Nintendo Entertainment System and made its way primarily onto various 32-bit consoles."
+      about_url: "https://en.wikipedia.org/wiki/Mega_Man_X_Collection"
     shelf_only: true
     ebay:
       query: "Mega Man X Collection (ps2, \"playstation 2\")"
       negative: ["gamecube", "anniversary", "legacy", "x8", "command mission", "switch", "ps4"]
   - id: monster-house-ps2
     title: "Monster House"
+    info:
+      developer: "Behaviour Interactive"
+      publisher: "THQ"
+      year: 2006
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/8d/Monster_House.jpg"
+      about: "Monster House are three distinct survival horror video games developed by Artificial Mind and Movement and published by THQ. The games are based on the 2006 animated film of the same name."
+      about_url: "https://en.wikipedia.org/wiki/Monster_House_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Monster House (ps2, \"playstation 2\")"
       negative: ["gamecube", "nintendo ds", "gba", "dvd", "blu-ray", "book"]
   - id: the-operative-no-one-lives-forever-ps2
     title: "The Operative: No One Lives Forever"
+    info:
+      developer: "Monolith Productions"
+      publisher: "Fox Interactive"
+      year: 2000
+      genre: "First-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/9/93/No_one_lives_forever_video_game_PC_cover_scan.jpg"
+      about: "The Operative: No One Lives Forever is a first-person shooter video game developed by Monolith Productions and published by Fox Interactive, released for Windows in 2000."
+      about_url: "https://en.wikipedia.org/wiki/The_Operative:_No_One_Lives_Forever"
     shelf_only: true
     ebay:
       query: "No One Lives Forever (ps2, \"playstation 2\")"
       negative: ["pc", "mac", "dvd"]
   - id: peter-jacksons-king-kong-ps2
     title: "Peter Jackson's King Kong"
+    info:
+      developer: "Ubisoft Montpellier"
+      publisher: "Ubisoft"
+      year: 2005
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/2/21/King-kong-cover-pc.jpg"
+      about: "Peter Jackson's King Kong: The Official Game of the Movie is a 2005 action-adventure video game developed by Ubisoft Montpellier and published by Ubisoft, based on the 2005 film King Kong. It was created in collaboration between the film's director Peter Jackson and the game's director Michel Ancel."
+      about_url: "https://en.wikipedia.org/wiki/King_Kong_%282005_video_game%29"
     shelf_only: true
     ebay:
       query: "King Kong (ps2, \"playstation 2\")"
       negative: ["xbox", "gamecube", "pc", "psp", "nintendo ds", "gba", "dvd", "blu-ray", "skull island", "figure"]
   - id: pirates-of-the-caribbean-at-worlds-end-ps2
     title: "Pirates of the Caribbean: At World's End"
+    info:
+      developer: "Eurocom"
+      publisher: "Disney Interactive Studios"
+      year: 2007
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/87/Pirates_of_the_Caribbean_At_World%27s_End_%28Video_Game_Cover%29.jpg"
+      about: "Pirates of the Caribbean: At World's End is an action-adventure video game based on the Pirates of the Caribbean films Dead Man's Chest (2006) and At World's End (2007), published by Buena Vista Games for the PlayStation 2, PlayStation 3, Xbox 360, PC, PSP, Nintendo DS, and the Wii."
+      about_url: "https://en.wikipedia.org/wiki/Pirates_of_the_Caribbean:_At_World%27s_End_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Pirates of the Caribbean World's End (ps2, \"playstation 2\")"
       negative: ["xbox", "ps3", "wii", "psp", "nintendo ds", "pc", "dvd", "blu-ray", "jack sparrow"]
   - id: pirates-of-the-caribbean-the-legend-of-jack-sparrow-ps2
     title: "Pirates of the Caribbean: The Legend of Jack Sparrow"
+    info:
+      developer: "Disney Interactive Studios"
+      publisher: "Bethesda Softworks"
+      year: 2006
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/6/62/Pirates_of_the_Caribbean_The_Legend_of_Jack_Sparrow_cover.png"
+      about: "Pirates of the Caribbean: The Legend of Jack Sparrow is an action-adventure video game developed by 7 Studios and published by Bethesda Softworks for the PlayStation 2 and Microsoft Windows. An Xbox version was also planned for release, but it was cancelled."
+      about_url: "https://en.wikipedia.org/wiki/Pirates_of_the_Caribbean:_The_Legend_of_Jack_Sparrow"
     shelf_only: true
     ebay:
       query: "Pirates of the Caribbean Legend of Jack Sparrow (ps2, \"playstation 2\")"
       negative: ["pc", "dvd", "blu-ray", "world's end", "worlds end"]
   - id: playboy-the-mansion-ps2
     title: "Playboy: The Mansion"
+    info:
+      developer: "Cyberlore Studios"
+      publisher: "Groove Games"
+      year: 2005
+      genre: "Business simulation"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/b8/Playboy_-_The_Mansion_Coverart.png"
+      about: "Playboy: The Mansion is a 2005 simulation video game for the PlayStation 2, Microsoft Windows and Xbox consoles, developed by Cyberlore Studios, published by Groove Games and Arush Entertainment and licensed by Playboy Enterprises."
+      about_url: "https://en.wikipedia.org/wiki/Playboy:_The_Mansion"
     shelf_only: true
     ebay:
       query: "Playboy Mansion (ps2, \"playstation 2\")"
       negative: ["xbox", "pc", "magazine", "dvd"]
   - id: prince-of-persia-the-two-thrones-ps2
     title: "Prince of Persia: The Two Thrones"
+    info:
+      developer: "Ubisoft Montreal"
+      publisher: "Ubisoft"
+      year: 2005
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/f/f8/Prince_of_Persia_-_The_Two_Thrones_%28game_box_art%29.jpg"
+      about: "Prince of Persia: The Two Thrones is a 2005 action-adventure game developed by Ubisoft Montreal and Ubisoft Casablanca, and published by Ubisoft for the PlayStation 2, GameCube, Microsoft Windows, Xbox and Java. It was later ported to the PlayStation Portable and Wii in 2007 under the title Prince of Persia: Rival Swords."
+      about_url: "https://en.wikipedia.org/wiki/Prince_of_Persia:_The_Two_Thrones"
     shelf_only: true
     ebay:
       query: "Prince of Persia Two Thrones (ps2, \"playstation 2\")"
       negative: ["xbox", "gamecube", "pc", "psp", "trilogy", "ps3", "hd", "dvd"]
   - id: the-simpsons-road-rage-ps2
     title: "The Simpsons: Road Rage"
+    info:
+      developer: "Fox Interactive"
+      publisher: "Electronic Arts"
+      year: 2001
+      genre: "Racing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/b/b1/The_Simpsons_Road_Rage.jpg"
+      about: "The Simpsons: Road Rage is a 2001 racing video game developed by Radical Entertainment and co-published by Electronic Arts and Fox Interactive for PlayStation 2, Xbox, and GameCube."
+      about_url: "https://en.wikipedia.org/wiki/The_Simpsons:_Road_Rage"
     shelf_only: true
     ebay:
       query: "Simpsons Road Rage (ps2, \"playstation 2\")"
       negative: ["xbox", "gamecube", "gba", "game boy", "hit & run", "hit and run", "dvd"]
   - id: spider-man-3-ps2
     title: "Spider-Man 3"
+    info:
+      developer: "Blizzard Albany"
+      publisher: "Activision"
+      year: 2007
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/1/15/Spider-Man_3_%28video_game%29_cover.png"
+      about: "Spider-Man 3 is a 2007 action-adventure game loosely based on the 2007 film of the same name. The game is the sequel to 2004's Spider-Man 2, itself based on the 2004 film of the same name."
+      about_url: "https://en.wikipedia.org/wiki/Spider-Man_3_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Spider-Man 3 (ps2, \"playstation 2\")"
@@ -4117,18 +4349,42 @@ games:
       require: ["3"]
   - id: syphon-filter-dark-mirror-ps2
     title: "Syphon Filter: Dark Mirror"
+    info:
+      developer: "Bend Studio"
+      publisher: "Sony Interactive Entertainment"
+      year: 2007
+      genre: "Stealth"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/0/08/PSP-SyphonFilterDarkMirrorUSversion-FrontCover.jpg"
+      about: "Syphon Filter: Dark Mirror is a 2006 third-person shooter video game developed by Bend Studio and published by Sony Computer Entertainment for the PlayStation Portable and PlayStation 2. It is the fifth installment in the Syphon Filter franchise and a sequel to 2004's Syphon Filter: The Omega Strain."
+      about_url: "https://en.wikipedia.org/wiki/Syphon_Filter:_Dark_Mirror"
     shelf_only: true
     ebay:
       query: "Syphon Filter Dark Mirror (ps2, \"playstation 2\")"
       negative: ["psp", "logan's shadow", "logans shadow", "omega strain"]
   - id: total-overdose-ps2
     title: "Total Overdose"
+    info:
+      developer: "Deadline Games"
+      publisher: "Eidos Interactive"
+      year: 2005
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/f/fb/Total_Overdose_Coverart.png"
+      about: "Total Overdose: A Gunslinger's Tale in Mexico is an open world third-person shooter video game developed by Deadline Games and published by SCi Games for Microsoft Windows, PlayStation 2 and Xbox."
+      about_url: "https://en.wikipedia.org/wiki/Total_Overdose"
     shelf_only: true
     ebay:
       query: "Total Overdose (ps2, \"playstation 2\")"
       negative: ["xbox", "pc", "gungrave"]
   - id: transformers-the-game-ps2
     title: "Transformers: The Game"
+    info:
+      developer: "Traveller's Tales"
+      publisher: "Activision"
+      year: 2007
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/9/94/Transformers_-_The_Game_Coverart.png"
+      about: "Transformers: The Game is an action-adventure video game based on the 2007 film Transformers, developed by Traveller's Tales and published by Activision. The game closely follows the story of the film, depicting the Autobots and Decepticons' arrival on Earth following a war between them that has ravaged their home planet of Cybertron."
+      about_url: "https://en.wikipedia.org/wiki/Transformers:_The_Game"
     shelf_only: true
     ebay:
       query: "Transformers The Game (ps2, \"playstation 2\")"
@@ -4136,6 +4392,14 @@ games:
       require: ["the game"]
   - id: van-helsing-ps2
     title: "Van Helsing"
+    info:
+      developer: "Saffire"
+      publisher: "Vivendi"
+      year: 2004
+      genre: "Third-person shooter"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/6/60/Van_Helsing_Coverart.png"
+      about: "Van Helsing is an action-adventure video game for the PlayStation 2, Xbox and Game Boy Advance, which is based on the 2004 action horror film of the same name by Stephen Sommers. Hugh Jackman and Richard Roxburgh reprise their roles from the film."
+      about_url: "https://en.wikipedia.org/wiki/Van_Helsing_%28video_game%29"
     shelf_only: true
     ebay:
       query: "Van Helsing (ps2, \"playstation 2\")"
