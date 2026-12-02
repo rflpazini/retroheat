@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Camera, CircleCheck, TriangleAlert } from 'lucide-react'
 import { useAccount } from '@/lib/account'
 import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeIndexFile, type ScannedFile } from '@/lib/barcode'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
@@ -7,11 +8,13 @@ import { useJson } from '@/lib/data'
 import { download } from '@/lib/export'
 import { formatDate, money } from '@/lib/format'
 import { today } from '@/lib/day'
+import { importFresh } from '@/lib/lazy'
 import { askingFor, lineFor, loadLot, lotCSV, saveLot, totals, type LotItem } from '@/lib/pricecheck'
 import { usePriceIndex } from '@/lib/prices'
 import { rank } from '@/lib/search'
 import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
-import { useWedge } from '@/lib/wedge'
+import type { ScanDeps } from '@/lib/scanner'
+import { createWedge, readerSeen, rememberReader, useWedge } from '@/lib/wedge'
 import { macButton, macField } from '@/components/mac'
 import { Window } from '@/components/Window'
 
@@ -20,19 +23,22 @@ const toggle = (active: boolean) =>
     active ? 'bevel-in bg-[var(--accent)] text-[var(--accent-foreground)]' : 'bevel bg-[var(--secondary)]'
   }`
 
+// The camera and its barcode reader load only when someone presses Camera.
+const ScanDialog = lazy(() => importFresh(() => import('@/components/ScanDialog')).then((m) => ({ default: m.ScanDialog })))
+
 let seq = 0
 const nextKey = () => `line-${Date.now().toString(36)}-${++seq}`
 
 /**
  * The counter. A barcode reader in keyboard mode, or the digits typed by
- * hand, puts each box on a list with what it asks today at the condition in
+ * hand, or the camera, puts each box on a list with what it asks today at the condition in
  * hand, in dollars or reais, and what it costs landed from the US. Built for
  * a table at a fair: it works signed out and offline, and the list leaves
  * as a file for whatever arithmetic comes next. Nothing leaves the browser
  * unless a signed-in person adds a copy to their shelf or teaches the
  * catalog a barcode.
  */
-export function PriceCheck() {
+export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   const account = useAccount()
   const currency = useCurrency()
   const catalog = useJson<CatalogFile>('catalog.json')
@@ -43,6 +49,8 @@ export function PriceCheck() {
   const [notice, setNotice] = useState<string | null>(null)
   const [pairs, setPairs] = useState<Map<string, string>>(new Map())
   const [params, setParams] = useSearchParams()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [reader, setReader] = useState(readerSeen)
 
   useEffect(() => saveLot(lot), [lot])
 
@@ -90,8 +98,27 @@ export function PriceCheck() {
     [barcodes, pairs, byId, signedIn, requestLookup],
   )
 
-  // A reader pointed at the page while no field has the cursor still lands here.
-  useWedge(add, ready)
+  // A reader cannot be seen until it scans; the first scan says it is there.
+  const markReader = useCallback(() => {
+    setReader(true)
+    rememberReader()
+  }, [])
+
+  // A reader pointed at the page while no field has the cursor still lands
+  // here. While a camera window is open, that window takes the scan, and
+  // this only notices it came from a reader.
+  const windowOpen = cameraOpen || account.scanOpen
+  useWedge(
+    useCallback(
+      (code: string) => {
+        markReader()
+        if (ready && !windowOpen) add(code)
+      },
+      [add, markReader, ready, windowOpen],
+    ),
+  )
+  // In the field, the form adds the code on Enter; this only notices the speed.
+  const fieldWedge = useMemo(() => createWedge(markReader), [markReader])
 
   // A scan anywhere else on the site arrives as ?code=.
   useEffect(() => {
@@ -144,7 +171,8 @@ export function PriceCheck() {
     <div className="space-y-4">
       <Window title="Price check" stripe order={0}>
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-          <label className="min-w-0 flex-1">
+          {/* On a phone the field takes the row, and Add and Camera share the next one at a thumb's width. */}
+          <label className="min-w-0 basis-full sm:basis-0 sm:flex-1">
             <span className="eyebrow mb-1.5 block">Scan or type a barcode</span>
             <input
               autoFocus
@@ -156,25 +184,54 @@ export function PriceCheck() {
                 setTyped(e.target.value)
                 setNotice(null)
               }}
+              onKeyDown={(e) => void fieldWedge.feed(e.key, e.timeStamp)}
               aria-label="Barcode"
               placeholder="0 83717 20025 3"
               className={`${macField} tabular w-full text-base`}
             />
           </label>
-          <button type="submit" className={macButton}>
+          <button type="submit" className={`${macButton} flex-1 sm:flex-none`}>
             Add
           </button>
+          <button
+            type="button"
+            className={`${macButton} inline-flex flex-1 items-center justify-center gap-1.5 sm:flex-none`}
+            onClick={() => setCameraOpen(true)}
+          >
+            <Camera className="size-3.5" aria-hidden />
+            Camera
+          </button>
         </form>
-        <p className="mt-2 text-[0.7rem] text-[var(--muted-foreground)]">
-          A Bluetooth or USB barcode reader in keyboard mode works here and anywhere on the site: scan a box and it joins the
-          list. On a phone, the camera scanner is under File ▸ Scan Barcode.
-        </p>
+        <div className="mt-2 flex items-start gap-1.5 text-[0.7rem]" aria-live="polite">
+          {reader ? (
+            <>
+              <CircleCheck className="mt-px size-3.5 shrink-0" aria-hidden />
+              <p>
+                <span className="font-semibold">Barcode reader ready.</span> Scan boxes here, or from any page.
+              </p>
+            </>
+          ) : (
+            <>
+              <TriangleAlert className="mt-px size-3.5 shrink-0 text-[var(--heat-hot)]" aria-hidden />
+              <p>
+                <span className="font-semibold">No barcode reader detected.</span> Scan any box with a USB or Bluetooth reader to
+                connect it, or use Camera.
+              </p>
+            </>
+          )}
+        </div>
         {notice && (
           <p role="status" className="mt-2 text-xs font-semibold">
             {notice}
           </p>
         )}
       </Window>
+
+      {cameraOpen && (
+        <Suspense fallback={null}>
+          <ScanDialog onClose={() => setCameraOpen(false)} onCode={add} deps={scanDeps} />
+        </Suspense>
+      )}
 
       {lines.length > 0 && (
         <Window title={`On the counter · ${lines.length}`} order={1}>
