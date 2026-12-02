@@ -661,6 +661,43 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
     expect(state.collection.get('reprint')?.sold_on).toBeNull()
   })
 
+  it('takes a reader scan that lands in the price field for the next box, not a price', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, {
+      collection: [copyOf('sh2', 'silent-hill-2-ps2'), copyOf('bully', 'bully-ps2', { condition: 'loose' })],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    const field = within(form).getByLabelText('Sold for, in dollars')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    // A reader types into whatever has the focus; with the field focused, the next box arrives there.
+    await user.type(field, `${BULLY}{Enter}`)
+    const next = await takeOutFor('Bully')
+    expect(within(next).getByLabelText('Sold for, in dollars')).toHaveProperty('value', '')
+    expect(state.collection.get('sh2')?.sold_on).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('starts on a copy of the printing scanned when none was scanned from this barcode', async () => {
+    const { view, deps } = fakeScanner()
+    renderScanner(deps, {
+      collection: [
+        copyOf('first', 'silent-hill-2-ps2'),
+        copyOf('reprint', 'silent-hill-2-ps2', { condition: 'loose', edition: 'greatest-hits' }),
+      ],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = GREATEST_HITS
+    const form = await takeOutFor('Silent Hill 2')
+    expect(within(form).getByRole('radio', { name: /Loose · Greatest Hits/ })).toHaveProperty('checked', true)
+    expect(within(form).getByRole('radio', { name: /Complete/ })).toHaveProperty('checked', false)
+  })
+
   it('refuses a price it cannot read, and records a sale with no price when the field is left empty', async () => {
     const { view, deps } = fakeScanner()
     const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] })

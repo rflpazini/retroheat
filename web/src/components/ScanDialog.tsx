@@ -526,6 +526,7 @@ export function ScanDialog({
               onRemove={(copy) => takeOff(phase, copy)}
               onSkip={backToScanning}
               onWrongGame={phase.code ? () => setPhase({ kind: 'unknown', code: phase.code! }) : undefined}
+              onScan={(code) => void resolve(code)}
             />
           )}
 
@@ -914,6 +915,7 @@ function TakeOut({
   onRemove,
   onSkip,
   onWrongGame,
+  onScan,
 }: {
   game: CatalogGame
   hit: BarcodeHit
@@ -923,6 +925,8 @@ function TakeOut({
   onRemove: (copy: ShelfCopy) => Promise<void>
   onSkip: () => void
   onWrongGame?: () => void
+  /** A barcode that arrived in the price field: the next box, scanned by a reader while the field had the focus. */
+  onScan: (code: string) => void
 }) {
   const [copies] = useState(shelf)
   // The copy scanned in from this very box, else one of the printing scanned, else the oldest.
@@ -966,6 +970,17 @@ function TakeOut({
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!copy || confirming) return
+    // A reader types into the focused field like a keyboard. Nobody types a
+    // price as eight or more bare digits (ten million dollars and up, past
+    // what the shelf records), so a run that reads as a whole barcode is the
+    // next box.
+    const typed = soldFor.trim()
+    const scanned = /^\d{8,}$/.test(typed) ? normalizeBarcode(typed) : null
+    if (scanned) {
+      setSoldFor('')
+      onScan(scanned)
+      return
+    }
     const read = readPrice(soldFor, 'what it sold for')
     if ('problem' in read) {
       setProblem(read.problem)
