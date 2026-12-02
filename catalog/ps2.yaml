@@ -3979,7 +3979,10 @@ games:
     shelf_only: true
     ebay:
       query: "Black (ps2, \"playstation 2\") (criterion, fps, shooter, ea)"
-      negative: ["twisted metal", "controller", "console", "memory card", "slim", "cable", "skin", "dvd", "xbox"]
+      # "Black Label" is on every first print, and sellers shorten it to a
+      # trailing "Black", so the title alone matched EA's whole catalogue; the
+      # few Black listings that say "Black Label" are worth losing.
+      negative: ["twisted metal", "controller", "console", "memory card", "slim", "cable", "skin", "dvd", "xbox", "black label", "hawk down", "men in black", "madden", "nascar", "007", "tiger woods", "fifa", "ncaa", "nba", "two towers"]
   - id: alone-in-the-dark-the-new-nightmare-ps2
     title: "Alone in the Dark: The New Nightmare"
     shelf_only: true
