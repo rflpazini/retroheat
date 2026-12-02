@@ -267,10 +267,14 @@ export function Game() {
         </p>
       )}
       {(game?.shelf_only || boardEntry?.shelf_only) && (
-        <p className="eyebrow">
-          On the catalog for the shelves that hold it: priced once a week
-          {boardEntry && ` (last on ${formatDate(boardEntry.as_of)})`}, and never ranked on the trending boards.
-        </p>
+        // Inside a window, like the site's other notices: loose text on the desktop pattern does not read.
+        <div className="window bevel flex items-start gap-3 p-3">
+          <span className="pixel shrink-0 text-[0.5rem] uppercase text-[var(--primary)]">Weekly</span>
+          <p className="text-xs">
+            On the catalog for the shelves that hold it: priced once a week
+            {boardEntry && ` (last on ${formatDate(boardEntry.as_of)})`}, and never ranked on the trending boards.
+          </p>
+        </div>
       )}
 
       {annotation && (
