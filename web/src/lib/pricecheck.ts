@@ -130,3 +130,26 @@ export function saveLot(lot: LotItem[]): void {
     // The list still works; it just does not survive a reload.
   }
 }
+
+const READER_KEY = 'retroheat-reader-seen'
+
+/**
+ * Whether a barcode reader has scanned in this browser. A reader in keyboard
+ * mode is a keyboard, so the page cannot see one plugged in or paired; it
+ * only knows one is there once a scan arrives faster than a hand types.
+ */
+export function readerSeen(): boolean {
+  try {
+    return localStorage.getItem(READER_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+export function rememberReader(): void {
+  try {
+    localStorage.setItem(READER_KEY, new Date().toISOString())
+  } catch {
+    // The page still knows for this visit.
+  }
+}

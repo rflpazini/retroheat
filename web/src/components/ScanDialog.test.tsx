@@ -8,7 +8,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AccountProvider, useAccount } from '../lib/account'
 import type { BarcodeIndexFile } from '../lib/barcode'
 import { resetCache } from '../lib/data'
-import type { DetectedCode, ScanDeps } from '../lib/scanner'
+import type { ScanDeps } from '../lib/scanner'
+import { fakeScanner } from '../lib/scanner-fake'
 import type { CollectionItem, ShelfBackend } from '../lib/shelf'
 import { memoryBackend, testUser } from '../lib/shelf-memory'
 import { Collection } from '../pages/Collection'
@@ -45,27 +46,6 @@ function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: 
     if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
     return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
   })
-}
-
-/** A camera that shows whatever barcode the test holds up, read by a detector that always agrees. */
-function fakeScanner(opts: { camera?: 'ok' | 'refused' } = {}) {
-  const view = { code: null as string | null }
-  const track = { stop: vi.fn(), getCapabilities: () => ({}) }
-  const stream = { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream
-  const deps: ScanDeps = {
-    openCamera: vi.fn(async () => {
-      if (opts.camera === 'refused') throw new DOMException('Permission denied', 'NotAllowedError')
-      return stream
-    }),
-    loadDetector: async () => ({
-      detect: async (): Promise<DetectedCode[]> =>
-        view.code ? [{ rawValue: view.code, format: view.code.length === 12 ? 'upc_a' : 'ean_13' }] : [],
-    }),
-    imageOf: async () => ({}) as ImageBitmapSource,
-    interval: 5,
-    pairsTimeout: 3000,
-  }
-  return { view, track, deps }
 }
 
 /** The window as the shell opens it: only once the shelf is in, and gone again on Done. */

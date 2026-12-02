@@ -48,14 +48,33 @@ interface Added {
   edition: Edition | null
 }
 
+/** A box sent to the counter: its title, or null for a code the catalog does not know yet. */
+interface Counted {
+  key: string
+  code: string
+  title: string | null
+}
+
 /**
  * The scanner: point the phone at the barcode on the back of a box, confirm
  * the game it found, and the copy is on the shelf; the camera then waits for
  * the next box, so a whole shelf goes in one sitting. A barcode the catalog
  * does not know is paired by hand, once, and remembered. Built like the other
  * account windows, a System 7 movable modal, because it opens from a menu.
+ *
+ * Given onCode, it scans to the Price check counter instead: every box it
+ * reads goes to onCode and the camera stays on for the next one, with no
+ * step to confirm and nothing written to the shelf. It works signed out.
  */
-export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () => void; deps?: ScanDeps }) {
+export function ScanDialog({
+  onClose,
+  onCode,
+  deps = browserScanDeps,
+}: {
+  onClose: () => void
+  onCode?: (code: string) => void
+  deps?: ScanDeps
+}) {
   const account = useAccount()
   const { requestLookup } = account
   const catalog = useJson<CatalogFile>('catalog.json')
@@ -74,6 +93,7 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
   const [torch, setTorch] = useState<{ set: (on: boolean) => Promise<void>; on: boolean } | null>(null)
   const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
   const [undoing, setUndoing] = useState<Set<string>>(() => new Set())
+  const [counted, setCounted] = useState<Counted[]>([])
 
   const windowRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -182,6 +202,14 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
   const resolve = useCallback(
     (code: string): boolean => {
       handled.current = { code, away: 0 }
+      if (onCode) {
+        // The counter prices it and asks about it; this only shows it went.
+        onCode(code)
+        const hit = lookupBarcode(code, index, pairs ?? new Map())
+        const title = (hit && byId.get(hit.id)?.title) ?? null
+        setCounted((list) => [{ key: `${code}-${list.length}`, code, title }, ...list])
+        return false
+      }
       if (byId.size === 0) {
         setNotice('The game list did not load, so this box cannot be matched yet. Reload when you have a signal.')
         return false
@@ -198,7 +226,7 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
       if (!hit) void requestLookup(code)
       return true
     },
-    [index, indexFile, pairs, byId, requestLookup],
+    [index, indexFile, pairs, byId, requestLookup, onCode],
   )
   // A barcode reader in keyboard mode works while the camera is open too.
   useWedge(
@@ -366,7 +394,7 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
         <div className="window-title flex items-center justify-center px-2 py-1">
           <span id="scan-title" className="window-title-text pixel flex items-center gap-1.5 truncate text-[0.5rem] uppercase">
             <ScanBarcode className="size-3 shrink-0" aria-hidden />
-            Scan Barcode
+            {onCode ? 'Scan to the Counter' : 'Scan Barcode'}
           </span>
         </div>
 
@@ -445,10 +473,13 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
                   Light
                 </button>
               )}
-              {/* Not before the lists a code is matched against are in, or a known box could be offered for pairing. */}
-              <button type="button" className={macButton} disabled={!settled} onClick={() => setPhase({ kind: 'typing' })}>
-                Type Number…
-              </button>
+              {/* Not before the lists a code is matched against are in, or a known box could be offered for pairing.
+                  On the counter, the field to type in is right behind this window. */}
+              {!onCode && (
+                <button type="button" className={macButton} disabled={!settled} onClick={() => setPhase({ kind: 'typing' })}>
+                  Type Number…
+                </button>
+              )}
               <button type="button" className={macButton} disabled={!settled} onClick={() => photoRef.current?.click()}>
                 Choose Photo…
               </button>
@@ -470,6 +501,26 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
                   Done
                 </button>
               </span>
+            </div>
+          )}
+
+          {counted.length > 0 && (
+            <div className="border-t-2 border-dotted border-[var(--input)] pt-3">
+              <p className="eyebrow mb-1.5">Scanned this session · {counted.length}</p>
+              <ul className="divide-y divide-dotted divide-[var(--input)]" aria-label="Scanned this session">
+                {counted.map((c) => (
+                  <li key={c.key} className="py-1.5 text-xs">
+                    {c.title ? (
+                      <span className="font-semibold">{c.title}</span>
+                    ) : (
+                      <>
+                        <span className="tabular font-semibold">{formatBarcode(c.code)}</span>
+                        <span className="eyebrow ml-2">not in the catalog yet · pick the game on the counter</span>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
