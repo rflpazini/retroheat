@@ -17,6 +17,7 @@ import (
 
 	"github.com/rflpazini/retroheat/internal/budget"
 	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/fx"
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/pipeline"
 	"github.com/rflpazini/retroheat/internal/provider"
@@ -113,6 +114,7 @@ func run() int {
 		RawDir:       *rawDir,
 		Mirror:       store,
 		Counter:      counterOf(store),
+		FX:           selectFX(*useFake),
 	})
 	if err != nil {
 		log.Error("run failed", slog.String("err", err.Error()))
@@ -124,12 +126,14 @@ func run() int {
 		slog.Int("ok", res.OK),
 		slog.Int("stale", res.Stale),
 		slog.Int("failed", res.Failed),
+		slog.Int("weekly", res.Weekly),
 		slog.Int("too_few_listings", res.Unpriced),
 		slog.Int("widened", res.Widened),
 		slog.Int("api_calls", res.APICalls),
 	)
 
-	if res.Tracked > 0 && float64(res.OK)/float64(res.Tracked) < minSuccessRatio {
+	// A shelf-only game carried on its weekly schedule is healthy, not failed.
+	if res.Tracked > 0 && float64(res.OK+res.Weekly)/float64(res.Tracked) < minSuccessRatio {
 		log.Error("too many games failed to price; not treating this run as healthy",
 			slog.Int("ok", res.OK), slog.Int("tracked", res.Tracked))
 		return 1
@@ -220,6 +224,20 @@ func selectProvider(useFake bool, now time.Time) (provider.Provider, error) {
 		return ebay.New(id, secret, opts...), nil
 	}
 	return nil, fmt.Errorf("set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET, or pass -fake")
+}
+
+// sampleUSDBRL is the rate sample data converts with: round, so nobody
+// mistakes it for a quote.
+const sampleUSDBRL = 5.0
+
+// selectFX picks where the dollar in reais comes from: the Banco Central's
+// PTAX for a live run, a fixed rate for sample data, so -fake stays offline
+// and deterministic.
+func selectFX(useFake bool) fx.Source {
+	if useFake {
+		return fx.Fixed{USDBRL: sampleUSDBRL}
+	}
+	return fx.NewPTAX()
 }
 
 // selectMirror turns on the Supabase copy when the service role key is

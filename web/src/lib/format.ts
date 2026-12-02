@@ -1,7 +1,24 @@
+import { activeRate } from './currency'
 import { CONDITIONS, type Condition, type Price, type PriceMap, type Prices } from './types'
+
+/*
+  Every figure the site holds is in cents of a dollar. When the visitor reads
+  prices in reais, the formatters convert at the published rate here, so no
+  page has to know which currency it is showing.
+*/
+
+/** Cents of a real for cents of a dollar at the rate in use. */
+function reais(cents: number, rate: number): number {
+  return Math.round(cents * rate)
+}
 
 export function money(cents: number | null | undefined): string {
   if (cents == null) return '—'
+  const rate = activeRate()
+  if (rate !== null) {
+    const brl = reais(cents, rate) / 100
+    return brl >= 1000 ? `R$ ${Math.round(brl).toLocaleString('pt-BR')}` : `R$ ${brl.toFixed(2).replace('.', ',')}`
+  }
   const dollars = cents / 100
   return dollars >= 1000
     ? `$${Math.round(dollars).toLocaleString('en-US')}`
@@ -10,6 +27,16 @@ export function money(cents: number | null | undefined): string {
 
 /** Money to the cent whatever the size, for a ledger where the cents are the point. */
 export function moneyExact(cents: number | null | undefined): string {
+  if (cents == null) return '—'
+  const rate = activeRate()
+  if (rate !== null) {
+    return `R$ ${(reais(cents, rate) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+  return dollarsExact(cents)
+}
+
+/** Money always in dollars, for a field that stores and asks for dollars whatever is shown. */
+export function dollarsExact(cents: number | null | undefined): string {
   if (cents == null) return '—'
   return `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }

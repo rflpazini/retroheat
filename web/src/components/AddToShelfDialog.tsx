@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/lib/account'
+import { dollarSign } from '@/lib/currency'
 import { takeReturnFocus } from '@/lib/focus'
 import { useJson } from '@/lib/data'
 import { conditionColor, moneyExact, parseMoney, pct, signedMoney } from '@/lib/format'
@@ -124,7 +125,7 @@ export function AddToShelfDialog({
               <span className="eyebrow mb-1.5 block">What did you pay?</span>
               <span className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                  $
+                  {dollarSign()}
                 </span>
                 <input
                   ref={inputRef}

@@ -74,6 +74,31 @@ describe('writing to a store that predates a migration', () => {
     expect(run.mock.calls[1][0]).toEqual([{ game_id: 'okami-ps2' }])
   })
 
+  // The insert nests one retry per migration (supabase.ts): a store that
+  // has 0006 but not 0007 keeps the edition and barcode and drops only the
+  // region, and a store with neither still takes the copy.
+  it('peels one migration at a time when two are missing', async () => {
+    const lacks = (store: string[]) =>
+      vi.fn(async (rows: Record<string, unknown>[]) => {
+        const col = Object.keys(rows[0]).find((k) => !store.includes(k))
+        if (!col) return { data: rows, error: null }
+        return { data: null, error: { code: 'PGRST204', message: `Could not find the '${col}' column of 'collection_items' in the schema cache` } }
+      })
+    const row = { game_id: 'okami-ps2', condition: 'cib', barcode: '4976219001234', edition: null, region: 'NTSC-J', serial: 'SLPM-66374' }
+    const insert = (run: ReturnType<typeof lacks>) =>
+      retryWithoutColumns([row], ['region', 'serial'], (outer) => retryWithoutColumns(outer, ['edition', 'barcode'], run))
+
+    const with0006 = lacks(['game_id', 'condition', 'barcode', 'edition'])
+    const kept = await insert(with0006)
+    expect(kept.error).toBeNull()
+    expect(kept.data).toEqual([{ game_id: 'okami-ps2', condition: 'cib', barcode: '4976219001234', edition: null }])
+
+    const neither = lacks(['game_id', 'condition'])
+    const bare = await insert(neither)
+    expect(bare.error).toBeNull()
+    expect(bare.data).toEqual([{ game_id: 'okami-ps2', condition: 'cib' }])
+  })
+
   it('does not retry for any other refusal, or for a column it was not told about', async () => {
     const denied = vi.fn(async () => ({ data: null, error: { message: 'permission denied' } }))
     expect((await retryWithoutColumns([{ barcode: 'x' }], ['barcode'], denied)).error?.message).toBe('permission denied')

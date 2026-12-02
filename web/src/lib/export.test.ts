@@ -33,9 +33,9 @@ describe('collectionCSV', () => {
     expect(rows[0]).toEqual(COLLECTION_HEADER)
     expect(rows).toHaveLength(5)
     const bully = rows.find((r) => r[0] === 'c1')!
-    expect(bully).toEqual(['c1', 'bully-ps2', 'Bully', 'ps2', 'NTSC-U', 'loose', '12.50', '2024-10-08', '', '', 'Flea market, "mint"', '15.00', '2026-09-07T00:00:00Z', '', ''])
-    // The printing and the barcode a scanned copy came from ride at the end.
-    expect(rows.find((r) => r[0] === 'c2')!.slice(-2)).toEqual(['greatest-hits', '0083717200505'])
+    expect(bully).toEqual(['c1', 'bully-ps2', 'Bully', 'ps2', 'NTSC-U', 'loose', '12.50', '2024-10-08', '', '', 'Flea market, "mint"', '15.00', '2026-09-07T00:00:00Z', '', '', ''])
+    // The printing and the barcode a scanned copy came from ride at the end, then the serial.
+    expect(rows.find((r) => r[0] === 'c2')!.slice(-3)).toEqual(['greatest-hits', '0083717200505', ''])
     const sold = rows.find((r) => r[0] === 'c3')!
     expect(sold.slice(5, 10)).toEqual(['cib', '10.00', '', '40.00', '2026-09-12'])
     // A game the catalog no longer names still exports, by id, with no price.
@@ -44,7 +44,16 @@ describe('collectionCSV', () => {
     expect(gone[11]).toBe('')
   })
 
-  it('orders rows by title, then by the day the copy was added', () => {
+  it("writes a copy's own region over its entry's, and its serial last", () => {
+    const items: CollectionItem[] = [
+      { id: 'p1', game_id: 'bully-ps2', condition: 'cib', added_at: '2026-09-07T00:00:00Z', region: 'PAL', serial: 'SLES-54135' },
+    ]
+    const row = parseCSV(collectionCSV(items, byId, index))[1]
+    expect(row[4]).toBe('PAL')
+    expect(row.at(-1)).toBe('SLES-54135')
+  })
+
+    it('orders rows by title, then by the day the copy was added', () => {
     const items: CollectionItem[] = [
       { id: 'c2', game_id: 'okami-ps2', condition: 'cib', added_at: '2026-09-08T00:00:00Z' },
       { id: 'c1', game_id: 'bully-ps2', condition: 'cib', added_at: '2026-09-09T00:00:00Z' },

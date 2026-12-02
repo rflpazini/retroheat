@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { parseMoney } from '@/lib/format'
+import { dollarSign } from '@/lib/currency'
 import { MAX_PAID_CENTS } from '@/lib/shelf'
 
 /**
@@ -46,7 +47,7 @@ export function MoneyField({
   return (
     <span className="inline-flex items-center gap-1">
       <span className="text-xs text-[var(--muted-foreground)]" aria-hidden>
-        $
+        {dollarSign()}
       </span>
       <input
         type="text"

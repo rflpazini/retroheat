@@ -1,3 +1,5 @@
+import type { FxRate } from './currency'
+
 export type Condition = 'loose' | 'cib' | 'new'
 
 export const CONDITIONS: Condition[] = ['loose', 'cib', 'new']
@@ -91,6 +93,8 @@ export interface LatestGame {
   sparks: Sparks
   stale: boolean
   as_of: string
+  /** Priced weekly for the shelves that hold it and kept off the trending boards; as_of is the day of that price. */
+  shelf_only?: boolean
 }
 
 export interface LatestFile {
@@ -139,6 +143,8 @@ export interface Meta {
     ok: number
     stale: number
     failed: number
+    /** Shelf-only games carried on their weekly schedule: no call spent, not stale. */
+    weekly?: number
     /** Games per board, so a page that only needs the number never downloads the board. */
     per_platform?: Partial<Record<Platform, number>>
   }
@@ -146,6 +152,8 @@ export interface Meta {
   platforms: Platform[]
   /** Classifier series version the run wrote; absent from runs before versioning. */
   series_version?: number
+  /** One dollar in reais, for showing prices in reais; absent until a rate has been read. */
+  fx?: FxRate
 }
 
 export interface HistoryPoint {
@@ -201,6 +209,8 @@ export interface CatalogGame {
   variant: string
   igdb_id?: number
   info?: CatalogInfo
+  /** In the catalog so shelves can hold it: priced weekly, never on a trending board. */
+  shelf_only?: boolean
 }
 
 export interface CatalogFile {
@@ -221,6 +231,8 @@ export interface GameDetail {
   annotation?: Annotation
   /** How many people keep and want the game, from the accounts; each figure only from three people up, else absent. */
   shelf?: { owned?: number; saved?: number }
+  /** Priced weekly for shelves, never ranked. */
+  shelf_only?: boolean
 }
 
 /** One game in prices.json: latest medians, the week's move, staleness. */

@@ -14,6 +14,7 @@ import { AccountSharing } from '@/components/SharingDialog'
 import { AccountProvider, useAccount } from '@/lib/account'
 import { importFresh } from '@/lib/lazy'
 import { PLATFORMS, PLATFORM_LABELS, type Meta } from '@/lib/types'
+import { setRate, useCurrency } from '@/lib/currency'
 import { useJson } from '@/lib/data'
 import { relativeDay } from '@/lib/format'
 import { gamesOnDisk } from '@/lib/meta'
@@ -170,12 +171,15 @@ export function AppShell() {
 
 function Shell() {
   const { dark, toggle } = useTheme()
+  const currency = useCurrency()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const toggleSearch = useCallback(() => setSearchOpen((v) => !v), [])
   useSpotlightShortcut(toggleSearch)
   const location = useLocation()
   const meta = useJson<Meta>('meta.json')
+  const fx = meta.status === 'ready' ? meta.data.fx : undefined
+  useEffect(() => setRate(fx), [fx])
 
   const title =
     titles[location.pathname] ??
@@ -245,10 +249,15 @@ function Shell() {
           </div>
         </header>
 
-        <Ticker />
+        {/*
+          Every price is formatted in the currency in use when it renders; a
+          change of currency remounts what shows prices, which the data cache
+          makes free. The account state lives above and is not touched.
+        */}
+        <Ticker key={`ticker-${currency.shown}`} />
 
         {/* The margin and padding cancel out; they leave room inside the scrollport for the windows' shadows. */}
-        <main className="pane min-w-0 lg:-m-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:p-1">
+        <main key={currency.shown} className="pane min-w-0 lg:-m-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:p-1">
           <DataSourceNotice />
           <Outlet />
         </main>

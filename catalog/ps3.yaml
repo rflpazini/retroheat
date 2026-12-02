@@ -2065,3 +2065,111 @@ games:
     ebay:
       query: "Transformers Dark Spark (ps3, \"playstation 3\")"
       negative: ["xbox", "ps4", "playstation 4", "wii", "3ds", "war for cybertron", "fall of cybertron", "devastation", "figure", "dvd"]
+
+  # Shelf-only games (added 2026-12): on the catalog so a shelf can hold
+  # them. Priced weekly, never ranked; see SCHEMA.md. The queries want a
+  # pass with -audit before they are trusted.
+  - id: uncharted-drakes-fortune-ps3
+    title: "Uncharted: Drake's Fortune"
+    shelf_only: true
+    ebay:
+      query: "Uncharted Drake's Fortune (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "dual pack", "uncharted 2", "uncharted 3", "among thieves", "drake's deception", "drakes deception", "golden abyss", "vita", "dvd"]
+  - id: uncharted-2-among-thieves-ps3
+    title: "Uncharted 2: Among Thieves"
+    shelf_only: true
+    ebay:
+      query: "Uncharted 2 Among Thieves (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "dual pack", "drake's fortune", "drakes fortune", "drake's deception", "drakes deception", "golden abyss", "vita", "dvd"]
+  - id: uncharted-3-drakes-deception-ps3
+    title: "Uncharted 3: Drake's Deception"
+    shelf_only: true
+    ebay:
+      query: "Uncharted 3 Drake's Deception (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "ps5", "nathan drake collection", "among thieves", "drake's fortune", "drakes fortune", "golden abyss", "vita", "dvd"]
+  - id: god-of-war-iii-ps3
+    title: "God of War III"
+    shelf_only: true
+    ebay:
+      query: "God of War (iii, 3) (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "remastered", "ascension", "collection", "saga", "origins", "chains of olympus", "ghost of sparta", "psp", "ragnarok"]
+  - id: god-of-war-ascension-ps3
+    title: "God of War: Ascension"
+    shelf_only: true
+    ebay:
+      query: "God of War Ascension (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "collection", "saga", "psp"]
+  - id: god-of-war-collection-ps3
+    title: "God of War Collection"
+    shelf_only: true
+    ebay:
+      query: "God of War Collection (ps3, \"playstation 3\")"
+      negative: ["origins", "saga", "volume ii", "vol 2", "psp", "vita", "ps4", "playstation 4", "ascension"]
+  - id: grand-theft-auto-iv-ps3
+    title: "Grand Theft Auto IV"
+    shelf_only: true
+    ebay:
+      query: "(gta, \"grand theft auto\") (iv, 4) (ps3, \"playstation 3\")"
+      negative: ["xbox", "pc", "ps4", "playstation 4", "ps5", "gta v", "gta 5", "five", "episodes from liberty city", "liberty city stories", "map only"]
+  - id: the-last-of-us-ps3
+    title: "The Last of Us"
+    shelf_only: true
+    ebay:
+      query: "Last of Us (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "ps5", "remastered", "part ii", "part 2", "poster", "dvd", "shirt", "figure"]
+  - id: heavy-rain-ps3
+    title: "Heavy Rain"
+    shelf_only: true
+    ebay:
+      query: "Heavy Rain (ps3, \"playstation 3\")"
+      negative: ["ps4", "playstation 4", "beyond", "detroit", "quantic dream collection", "pc"]
+  - id: metal-gear-solid-4-guns-of-the-patriots-ps3
+    title: "Metal Gear Solid 4: Guns of the Patriots"
+    shelf_only: true
+    ebay:
+      query: "Metal Gear Solid 4 (ps3, \"playstation 3\")"
+      negative: ["legacy collection", "hd collection", "peace walker", "rising", "ground zeroes", "phantom pain", "xbox", "ps4"]
+  - id: tomb-raider-trilogy-ps3
+    title: "Tomb Raider Trilogy"
+    shelf_only: true
+    ebay:
+      query: "Tomb Raider Trilogy (ps3, \"playstation 3\")"
+      negative: ["xbox", "pc", "definitive", "shadow of the tomb raider", "survivor", "ps4"]
+  - id: 007-quantum-of-solace-ps3
+    title: "007: Quantum of Solace"
+    shelf_only: true
+    ebay:
+      query: "Quantum of Solace (ps3, \"playstation 3\")"
+      negative: ["xbox", "wii", "pc", "ps2", "nintendo ds", "dvd", "movie"]
+  - id: batman-arkham-city-ps3
+    title: "Batman: Arkham City"
+    shelf_only: true
+    ebay:
+      query: "Batman Arkham City (ps3, \"playstation 3\")"
+      negative: ["xbox", "ps4", "playstation 4", "return to arkham", "arkham knight", "arkham asylum", "arkham origins", "collection", "wii u", "pc", "figure", "dvd"]
+  - id: ghostbusters-the-video-game-ps3
+    title: "Ghostbusters: The Video Game"
+    shelf_only: true
+    ebay:
+      query: "Ghostbusters Video Game (ps3, \"playstation 3\")"
+      negative: ["xbox", "ps2", "wii", "nintendo ds", "pc", "remastered", "ps4", "switch", "dvd", "sanctum", "spirits unleashed"]
+  - id: infamous-ps3
+    title: "inFAMOUS"
+    shelf_only: true
+    ebay:
+      query: "Infamous (ps3, \"playstation 3\")"
+      negative: ["infamous 2", "festival of blood", "second son", "first light", "ps4", "playstation 4", "collection"]
+  - id: infamous-2-ps3
+    title: "inFAMOUS 2"
+    shelf_only: true
+    ebay:
+      query: "Infamous 2 (ps3, \"playstation 3\")"
+      negative: ["festival of blood", "second son", "first light", "ps4", "playstation 4", "collection"]
+      require: ["infamous 2"]
+  - id: resistance-3-ps3
+    title: "Resistance 3"
+    shelf_only: true
+    ebay:
+      query: "Resistance 3 (ps3, \"playstation 3\")"
+      negative: ["fall of man", "resistance 2", "burning skies", "vita", "ps4", "playstation 4", "retribution", "psp"]
+      require: ["resistance 3"]

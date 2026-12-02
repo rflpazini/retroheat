@@ -13,6 +13,7 @@ import {
   type ShelfBackend,
 } from '@/lib/shelf'
 import { isAuthEnabled, loadSupabaseBackend } from '@/lib/supabase'
+import type { Region } from '@/lib/region'
 import type { Condition, Edition } from '@/lib/types'
 
 export type AccountStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in'
@@ -23,6 +24,9 @@ export interface AddCopyExtra {
   edition?: Edition | null
   /** The barcode it was scanned from, as 13 digits. */
   barcode?: string | null
+  /** Its release when that is not its entry's, as a Japanese box scanned for a US entry. */
+  region?: Region | null
+  serial?: string | null
   /**
    * Skip the window asking what it cost. The scanner asks for the price
    * itself, and a window popping up between two boxes would stop the run.
@@ -570,6 +574,8 @@ function AccountState({
       if (fields.paid_cents != null) copy.paid_cents = fields.paid_cents
       if (fields.edition) copy.edition = fields.edition
       if (fields.barcode) copy.barcode = fields.barcode
+      if (fields.region) copy.region = fields.region
+      if (fields.serial) copy.serial = fields.serial
       const temp = `pending-${++tempSeq.current}`
       inFlight.current.add(temp)
       patchShelf((next) =>
@@ -581,6 +587,8 @@ function AccountState({
           paid_cents: copy.paid_cents ?? null,
           edition: copy.edition ?? null,
           barcode: copy.barcode ?? null,
+          region: copy.region ?? null,
+          serial: copy.serial ?? null,
         }),
       )
       const from = locationRef.current.pathname

@@ -1,4 +1,5 @@
 import { headlineFromMap } from '@/lib/format'
+import { regionMismatch, type Region } from '@/lib/region'
 import type { Condition, Edition, PriceEntry } from '@/lib/types'
 
 /** The signed-in person, reduced to what the menu bar shows. */
@@ -40,6 +41,14 @@ export interface CollectionItem {
   edition?: Edition | null
   /** The barcode scanned off the box, as 13 digits; null when the copy was not scanned. */
   barcode?: string | null
+  /**
+   * The copy's release when it is not its entry's (a PAL box of an entry that
+   * prices NTSC-U); null when it is the entry's own or nobody said, absent
+   * (undefined) when the store predates migration 0007.
+   */
+  region?: Region | null
+  /** The serial on the spine and the disc (SLUS-20946), uppercase; null when not recorded. */
+  serial?: string | null
 }
 
 /** A copy still on the shelf, as opposed to one that was sold. */
@@ -80,15 +89,18 @@ export interface SavedGame {
 
 /** What a new copy is created from; the store adds the id and the date. */
 export type NewCopy = Pick<CollectionItem, 'game_id' | 'condition'> &
-  Partial<Pick<CollectionItem, 'paid_cents' | 'acquired_on' | 'notes' | 'edition' | 'barcode'>>
+  Partial<Pick<CollectionItem, 'paid_cents' | 'acquired_on' | 'notes' | 'edition' | 'barcode' | 'region' | 'serial'>>
 
 /** The fields of a copy a person can change after it is on the shelf. */
 export type CopyPatch = Partial<
-  Pick<CollectionItem, 'condition' | 'paid_cents' | 'acquired_on' | 'notes' | 'sold_cents' | 'sold_on' | 'edition'>
+  Pick<CollectionItem, 'condition' | 'paid_cents' | 'acquired_on' | 'notes' | 'sold_cents' | 'sold_on' | 'edition' | 'region' | 'serial'>
 >
 
 /** The columns a store gains with migration 0006; a write naming them is retried without them on an older store. */
 export const BARCODE_COLUMNS = ['edition', 'barcode']
+
+/** The columns a store gains with migration 0007; a write naming them is retried without them on an older store. */
+export const REGION_COLUMNS = ['region', 'serial']
 
 /** A barcode the catalog did not know, paired with a game by the person holding the box. */
 export interface BarcodePair {
@@ -151,12 +163,19 @@ export interface ShelfLine {
   gain_cents: number | null
   /** The gain as a share of what was paid; null unless both are known and something was paid. */
   gain_pct: number | null
+  /**
+   * The entry's asking price when the copy is another release than the one
+   * the entry prices: shown for reference, never summed. Null otherwise.
+   */
+  other_release_cents: number | null
 }
 
 export interface ShelfValue {
   total_cents: number
   priced: number
   unpriced: number
+  /** Copies of another release than their entry prices, among the unpriced. */
+  other_release: number
   /** Priced first by value descending, then unpriced by id. */
   lines: ShelfLine[]
   /** The owned games that moved most this week, largest absolute move first. */
@@ -251,14 +270,24 @@ export function soldSummary(items: CollectionItem[]): SoldSummary {
  * condition of that copy. Sold copies are history, not shelf, and stay out.
  * Asking prices, not appraisals, and the page says so.
  */
-export function shelfValue(items: CollectionItem[], index: Map<string, PriceEntry>, moverLimit = 5): ShelfValue {
+export function shelfValue(
+  items: CollectionItem[],
+  index: Map<string, PriceEntry>,
+  moverLimit = 5,
+  regionOf: (gameId: string) => string | undefined = () => undefined,
+): ShelfValue {
   const lines: ShelfLine[] = items.filter(onShelf).map((item) => {
     const entry = index.get(item.game_id)
-    const price_cents = entry?.prices[item.condition] ?? null
+    const asking = entry?.prices[item.condition] ?? null
+    // A PAL box priced at the US release's asking price would be a number
+    // with the wrong market behind it: it is shown aside, not summed.
+    const other = regionMismatch(item, regionOf(item.game_id))
+    const price_cents = other ? null : asking
+    const other_release_cents = other ? asking : null
     const paid_cents = item.paid_cents ?? null
     const gain_cents = price_cents !== null && paid_cents !== null ? price_cents - paid_cents : null
     const gain_pct = gain_cents !== null && paid_cents! > 0 ? (gain_cents / paid_cents!) * 100 : null
-    return { item, entry, price_cents, paid_cents, gain_cents, gain_pct }
+    return { item, entry, price_cents, paid_cents, gain_cents, gain_pct, other_release_cents }
   })
   lines.sort((a, b) => {
     if (a.price_cents === null && b.price_cents === null) return a.item.game_id.localeCompare(b.item.game_id)
@@ -270,7 +299,7 @@ export function shelfValue(items: CollectionItem[], index: Map<string, PriceEntr
   // A move belongs to the game, not to each copy of it: one line per game.
   const seen = new Set<string>()
   const movers = lines
-    .filter((l) => l.entry?.pct_7d != null)
+    .filter((l) => l.entry?.pct_7d != null && l.other_release_cents === null)
     .sort((a, b) => Math.abs(b.entry!.pct_7d!) - Math.abs(a.entry!.pct_7d!))
     .filter((l) => !seen.has(l.item.game_id) && seen.add(l.item.game_id))
     .slice(0, moverLimit)
@@ -282,6 +311,7 @@ export function shelfValue(items: CollectionItem[], index: Map<string, PriceEntr
     total_cents: priced.reduce((sum, l) => sum + (l.price_cents ?? 0), 0),
     priced: priced.length,
     unpriced: lines.length - priced.length,
+    other_release: lines.filter((l) => regionMismatch(l.item, regionOf(l.item.game_id))).length,
     lines,
     movers,
     paid_supported: items.every((item) => item.paid_cents !== undefined),

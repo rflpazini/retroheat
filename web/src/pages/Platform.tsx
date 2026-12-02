@@ -230,6 +230,7 @@ export function Platform() {
                     <p className="eyebrow mt-0.5">
                       {g.variant !== 'none' ? g.variant : g.region}
                       {g.stale && ' · stale'}
+                      {g.shelf_only && ' · weekly'}
                     </p>
                   </td>
                   {CONDITIONS.map((c) => (

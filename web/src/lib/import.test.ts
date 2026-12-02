@@ -96,6 +96,20 @@ describe('readRows', () => {
     const [copy] = toCopies(matchRows(rows.slice(0, 1), catalog, {}))
     expect(copy).toMatchObject({ edition: 'greatest-hits', barcode: '0083717200505' })
   })
+
+  it("brings a copy's region and serial back, and only a region its entry is not", () => {
+    const items: CollectionItem[] = [
+      { id: 'p1', game_id: 'bully-ps2', condition: 'cib', added_at: '2026-09-07T00:00:00Z', region: 'PAL', serial: 'SLES-54135' },
+      { id: 'p2', game_id: 'bully-ps2', condition: 'loose', added_at: '2026-09-08T00:00:00Z', serial: 'slus_212.69' },
+    ]
+    const byId = new Map(catalog.map((g) => [g.id, g]))
+    const rows = readRows('retroheat', parseCSV(collectionCSV(items, byId, new Map())))
+    const copies = toCopies(matchRows(rows, catalog, {}))
+    expect(copies[0]).toMatchObject({ region: 'PAL', serial: 'SLES-54135' })
+    // The export wrote the entry's NTSC-U for the copy that named none; it comes back as none.
+    expect(copies[1].region).toBeUndefined()
+    expect(copies[1].serial).toBe('SLUS-21269')
+  })
 })
 
 describe('matchRows', () => {

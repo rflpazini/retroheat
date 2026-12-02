@@ -78,7 +78,10 @@ change that compiles is not a change that works.
 ## Scope
 
 Out of scope for now, and deliberately: graded copies, promo and demo discs,
-hardware, and non-US regions. Accounts save games and record what you own,
+hardware, and pricing non-US regions. A copy on a shelf may say it is a PAL
+or Japanese release, and shelf-only entries (`shelf_only: true`) let a shelf
+hold games the boards do not watch; neither changes what the boards rank.
+Accounts save games and record what you own,
 copy by copy; a shelf stays private unless its owner shares it by link, and a
 game page carries an anonymous count of the shelves it sits on. Price
 alerts, comments, follows and other social features stay out of scope.

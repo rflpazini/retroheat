@@ -185,3 +185,44 @@ describe('underTarget', () => {
     expect(underTarget([saved('bully-ps2', null), saved('okami-ps2', undefined)], index)).toEqual([])
   })
 })
+
+describe('a copy of another release than its entry prices', () => {
+  const index = new Map([
+    ['grand-theft-auto-san-andreas-ps2', entry({ loose: 1200, cib: 2500 }, 30)],
+    ['okami-ps2', entry({ loose: 1000, cib: 2000 }, -4)],
+  ])
+  const regionOf = (id: string) => (id.startsWith('okami') ? 'NTSC-U' : undefined)
+  const pal: CollectionItem = { ...owned('grand-theft-auto-san-andreas-ps2', 'cib', 3000), region: 'PAL' }
+
+  it('shows its entry price for reference and leaves it out of the total', () => {
+    const v = shelfValue([pal, owned('okami-ps2', 'cib')], index, 5, regionOf)
+    expect(v.total_cents).toBe(2000)
+    expect(v.priced).toBe(1)
+    expect(v.unpriced).toBe(1)
+    expect(v.other_release).toBe(1)
+    const line = v.lines.find((l) => l.item.region === 'PAL')!
+    expect(line.price_cents).toBeNull()
+    expect(line.other_release_cents).toBe(2500)
+    // No price today, so no gain read against what it cost.
+    expect(line.gain_cents).toBeNull()
+    expect(v.compared).toBe(0)
+  })
+
+  it('does not lend the entry its weekly move', () => {
+    const v = shelfValue([pal], index, 5, regionOf)
+    expect(v.movers).toEqual([])
+  })
+
+  it('counts a copy that names its entry own region as that release', () => {
+    const same: CollectionItem = { ...owned('okami-ps2', 'cib'), region: 'NTSC-U' }
+    const v = shelfValue([same], index, 5, regionOf)
+    expect(v.total_cents).toBe(2000)
+    expect(v.other_release).toBe(0)
+    expect(v.lines[0].other_release_cents).toBeNull()
+  })
+
+  it('treats an entry with no region as the NTSC-U release', () => {
+    const us: CollectionItem = { ...owned('grand-theft-auto-san-andreas-ps2', 'loose'), region: 'NTSC-U' }
+    expect(shelfValue([us], index, 5, regionOf).total_cents).toBe(1200)
+  })
+})

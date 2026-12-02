@@ -63,6 +63,8 @@ export function memoryBackend(
     paid_cents: c.paid_cents ?? null,
     edition: c.edition ?? null,
     barcode: c.barcode ?? null,
+    region: c.region ?? null,
+    serial: c.serial ?? null,
   }))
   const savedRows = (seed.saved ?? []).map((s): SavedGame =>
     typeof s === 'string' ? { game_id: s, created_at: SEED_DAY, target_cents: null } : { ...s, target_cents: s.target_cents ?? null },
@@ -152,6 +154,8 @@ export function memoryBackend(
         sold_on: null,
         edition: copy.edition ?? null,
         barcode: copy.barcode ?? null,
+        region: copy.region ?? null,
+        serial: copy.serial ?? null,
       }
       state.collection.set(item.id!, item)
       return item

@@ -2739,3 +2739,36 @@ games:
     ebay:
       query: "(bloodrayne, \"blood rayne\") (gamecube, \"game cube\")"
       negative: ["ps2", "xbox", "pc", "bloodrayne 2", "blood rayne 2", "terminal cut", "revamped", "betrayal", "dvd"]
+
+  # Shelf-only games (added 2026-12): on the catalog so a shelf can hold
+  # them. Priced weekly, never ranked; see SCHEMA.md. The queries want a
+  # pass with -audit before they are trusted.
+  - id: naruto-gekitou-ninja-taisen-4-gamecube
+    title: "Naruto: Gekitou Ninja Taisen! 4"
+    region: NTSC-J
+    shelf_only: true
+    ebay:
+      query: "Naruto Gekitou Ninja Taisen 4 (gamecube, \"game cube\")"
+      negative: ["wii", "ps2", "clash of ninja"]
+      require: ["4"]
+  - id: konjiki-no-gash-bell-yuujou-tag-battle-2-gamecube
+    title: "Konjiki no Gash Bell!! Yuujou Tag Battle 2"
+    region: NTSC-J
+    shelf_only: true
+    ebay:
+      query: "Gash Bell Tag Battle 2 (gamecube, \"game cube\")"
+      negative: ["ps2", "gba", "game boy"]
+      require: ["2"]
+  - id: battle-stadium-don-gamecube
+    title: "Battle Stadium D.O.N"
+    region: NTSC-J
+    shelf_only: true
+    ebay:
+      query: "Battle Stadium (don, \"d.o.n\") (gamecube, \"game cube\")"
+      negative: ["ps2"]
+  - id: monster-house-gamecube
+    title: "Monster House"
+    shelf_only: true
+    ebay:
+      query: "Monster House (gamecube, \"game cube\")"
+      negative: ["ps2", "nintendo ds", "gba", "dvd", "blu-ray", "book"]

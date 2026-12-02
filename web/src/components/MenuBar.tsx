@@ -7,6 +7,7 @@ import { ImportDialog } from '@/components/ImportDialog'
 import { shortcutLabel } from '@/components/Spotlight'
 import { UserMenu, menuBarButton } from '@/components/UserMenu'
 import { useAccount } from '@/lib/account'
+import { useCurrency } from '@/lib/currency'
 import { loadJson } from '@/lib/data'
 import { collectionCSV, download, exportName, savedCSV } from '@/lib/export'
 import { PLATFORMS, PLATFORM_LABELS, type CatalogFile, type PriceIndexFile } from '@/lib/types'
@@ -27,6 +28,7 @@ export function MenuBar({
 }) {
   const navigate = useNavigate()
   const account = useAccount()
+  const currency = useCurrency()
   const [aboutOpen, setAboutOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const keys = shortcutLabel()
@@ -92,7 +94,15 @@ export function MenuBar({
     },
     {
       label: 'View',
-      items: [{ label: dark ? 'Daylight monitor' : 'Night monitor', onSelect: onToggleTheme }],
+      items: [
+        { label: dark ? 'Daylight monitor' : 'Night monitor', onSelect: onToggleTheme },
+        'separator',
+        // Reais need the day's rate from meta.json; until it is there the
+        // choice is offered but greyed out rather than converting by guess.
+        currency.shown === 'BRL'
+          ? { label: 'Prices in dollars (US$)', onSelect: () => currency.set('USD') }
+          : { label: 'Prices in reais (R$)', onSelect: () => currency.set('BRL'), disabled: !currency.rate },
+      ],
     },
     {
       label: 'Special',

@@ -137,6 +137,7 @@ and is hidden entirely when the site is built without it.
   the most you would pay for each; one row per copy you own with its
   condition and, only if you type them, what it cost and when, a note, and
   what it sold for and when; the edition and barcode of a copy you scanned;
+  the region and serial of a copy, if you type them;
   and, when the scanner did not know a box, the code and the game you paired
   it with; with timestamps. Nothing else: no browsing history, no analytics.
 - **Who can see it:** only you. Row-level security in the database scopes every
@@ -160,6 +161,16 @@ and is hidden entirely when the site is built without it.
   [catalog/SCHEMA.md](catalog/SCHEMA.md#barcodes). The home-screen shortcut
   "Scan a game" goes straight to the camera when you are signed in; signed
   out, it asks you to sign in first, and Scan is one tap from there.
+- **Say which release a copy is.** Get Info on a copy takes its region and
+  the serial on its spine (SLES-52541, DOL-GM4J-JPN); a serial fills the
+  region by itself, and a Japanese box (a JAN barcode) is recorded as NTSC-J
+  when scanned. A copy of another release than its entry prices shows that
+  price for reference and stays out of the shelf value. Needs migration
+  `0007_copy_region.sql`.
+- **Read prices in reais.** View ▸ Prices in reais converts every price at
+  the day's PTAX, the Banco Central do Brasil's reference rate, and adds an
+  estimate of what a copy costs landed from the US. See
+  [METHODOLOGY.md](METHODOLOGY.md#10-prices-in-reais).
 - **Delete it any time** from the account menu. That removes the account and
   everything saved with it.
 - **Works without a signal.** The site installs as an app (Add to Home Screen
@@ -232,7 +243,8 @@ The rules, the archive format and the replay command are in
 5. Run the `scrape` workflow manually once, then let the schedule take over.
 6. Optional, for accounts: create a free [Supabase](https://supabase.com)
    project; run the files under `supabase/migrations/` in order in its SQL
-   editor (lists, price history, paid price, copies, sharing, barcodes); under
+   editor (lists, price history, paid price, copies, sharing, barcodes,
+   copy region); under
    Authentication enable Google (an OAuth client in Google Cloud pointing at
    the project's callback URL) and email, and add your site URL to the
    redirect allow-list; set up custom SMTP before real users, since the

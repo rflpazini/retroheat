@@ -3932,3 +3932,211 @@ games:
     ebay:
       query: "Eternal Poison (ps2, \"playstation 2\")"
       negative: []
+
+  # Shelf-only games (added 2026-12): on the catalog so a shelf can hold
+  # them. Priced weekly, never ranked; see SCHEMA.md. The queries want a
+  # pass with -audit before they are trusted.
+  - id: need-for-speed-underground-ps2
+    title: "Need for Speed: Underground"
+    shelf_only: true
+    ebay:
+      query: "Need for Speed Underground (ps2, \"playstation 2\")"
+      negative: ["underground 2", "rivals", "tony hawk", "xbox", "gamecube", "pc", "gba", "game boy"]
+  - id: need-for-speed-underground-2-ps2
+    title: "Need for Speed: Underground 2"
+    shelf_only: true
+    ebay:
+      query: "Need for Speed Underground 2 (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "pc", "gba", "nintendo ds", "psp", "tony hawk"]
+      require: ["underground 2"]
+  - id: need-for-speed-carbon-ps2
+    title: "Need for Speed: Carbon"
+    shelf_only: true
+    ebay:
+      query: "Need for Speed Carbon (ps2, \"playstation 2\")"
+      negative: ["own the city", "psp", "xbox", "wii", "gamecube", "ps3", "pc", "nintendo ds", "gba"]
+  - id: spider-man-ps2
+    title: "Spider-Man"
+    shelf_only: true
+    ebay:
+      query: "Spider-Man (ps2, \"playstation 2\")"
+      negative: ["spider-man 2", "spider-man 3", "spiderman 2", "spiderman 3", "ultimate", "web of shadows", "friend or foe", "shattered dimensions", "xbox", "gamecube", "pc", "ps1", "playstation 1", "dvd", "figure"]
+  - id: midnight-club-3-dub-edition-remix-ps2
+    title: "Midnight Club 3: DUB Edition Remix"
+    shelf_only: true
+    ebay:
+      query: "Midnight Club 3 DUB Edition Remix (ps2, \"playstation 2\")"
+      negative: ["xbox", "psp", "los angeles"]
+      require: ["remix"]
+  - id: ultimate-spider-man-ps2
+    title: "Ultimate Spider-Man"
+    shelf_only: true
+    ebay:
+      query: "Ultimate Spider-Man (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "pc", "nintendo ds", "gba", "alliance", "comic", "dvd"]
+  - id: black-ps2
+    title: "Black"
+    shelf_only: true
+    ebay:
+      query: "Black (ps2, \"playstation 2\") (criterion, fps, shooter, ea)"
+      negative: ["twisted metal", "controller", "console", "memory card", "slim", "cable", "skin", "dvd", "xbox"]
+  - id: alone-in-the-dark-the-new-nightmare-ps2
+    title: "Alone in the Dark: The New Nightmare"
+    shelf_only: true
+    ebay:
+      query: "Alone in the Dark New Nightmare (ps2, \"playstation 2\")"
+      negative: ["dreamcast", "ps1", "playstation 1", "pc", "gbc", "inferno"]
+      require: ["new nightmare"]
+  - id: constantine-ps2
+    title: "Constantine"
+    shelf_only: true
+    ebay:
+      query: "Constantine (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "dvd", "blu-ray", "comic"]
+  - id: enter-the-matrix-ps2
+    title: "Enter the Matrix"
+    shelf_only: true
+    ebay:
+      query: "Enter the Matrix (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "pc", "path of neo", "dvd", "blu-ray"]
+  - id: ghostbusters-the-video-game-ps2
+    title: "Ghostbusters: The Video Game"
+    shelf_only: true
+    ebay:
+      query: "Ghostbusters Video Game (ps2, \"playstation 2\")"
+      negative: ["xbox", "ps3", "wii", "nintendo ds", "pc", "remastered", "ps4", "switch", "dvd", "blu-ray", "sanctum", "spirits unleashed"]
+  - id: the-godfather-ps2
+    title: "The Godfather"
+    shelf_only: true
+    ebay:
+      query: "Godfather (ps2, \"playstation 2\")"
+      negative: ["godfather ii", "godfather 2", "blackhand", "xbox", "ps3", "wii", "psp", "pc", "dvd", "blu-ray"]
+  - id: gun-ps2
+    title: "Gun"
+    shelf_only: true
+    ebay:
+      query: "Gun (ps2, \"playstation 2\")"
+      negative: ["gungrave", "skygunner", "gundam", "light gun", "guncon", "gun con", "controller", "time crisis", "xbox", "gamecube", "pc"]
+  - id: hitman-blood-money-ps2
+    title: "Hitman: Blood Money"
+    shelf_only: true
+    ebay:
+      query: "Hitman Blood Money (ps2, \"playstation 2\")"
+      negative: ["xbox", "ps3", "pc", "trilogy", "hd", "ps4", "switch"]
+  - id: iron-man-ps2
+    title: "Iron Man"
+    shelf_only: true
+    ebay:
+      query: "Iron Man (ps2, \"playstation 2\")"
+      negative: ["iron man 2", "xbox", "ps3", "wii", "psp", "nintendo ds", "dvd", "blu-ray", "figure", "funko"]
+  - id: jackass-the-game-ps2
+    title: "Jackass: The Game"
+    shelf_only: true
+    ebay:
+      query: "Jackass Game (ps2, \"playstation 2\")"
+      negative: ["psp", "nintendo ds", "dvd"]
+  - id: the-matrix-path-of-neo-ps2
+    title: "The Matrix: Path of Neo"
+    shelf_only: true
+    ebay:
+      query: "Matrix Path of Neo (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "dvd", "blu-ray"]
+  - id: max-payne-ps2
+    title: "Max Payne"
+    shelf_only: true
+    ebay:
+      query: "Max Payne (ps2, \"playstation 2\")"
+      negative: ["max payne 2", "fall of max payne", "max payne 3", "xbox", "pc", "ps3", "gba", "dvd", "blu-ray"]
+  - id: max-payne-2-the-fall-of-max-payne-ps2
+    title: "Max Payne 2: The Fall of Max Payne"
+    shelf_only: true
+    ebay:
+      query: "Max Payne 2 (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "max payne 3", "dvd"]
+      require: ["max payne 2"]
+  - id: mega-man-x-collection-ps2
+    title: "Mega Man X Collection"
+    shelf_only: true
+    ebay:
+      query: "Mega Man X Collection (ps2, \"playstation 2\")"
+      negative: ["gamecube", "anniversary", "legacy", "x8", "command mission", "switch", "ps4"]
+  - id: monster-house-ps2
+    title: "Monster House"
+    shelf_only: true
+    ebay:
+      query: "Monster House (ps2, \"playstation 2\")"
+      negative: ["gamecube", "nintendo ds", "gba", "dvd", "blu-ray", "book"]
+  - id: the-operative-no-one-lives-forever-ps2
+    title: "The Operative: No One Lives Forever"
+    shelf_only: true
+    ebay:
+      query: "No One Lives Forever (ps2, \"playstation 2\")"
+      negative: ["pc", "mac", "dvd"]
+  - id: peter-jacksons-king-kong-ps2
+    title: "Peter Jackson's King Kong"
+    shelf_only: true
+    ebay:
+      query: "King Kong (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "pc", "psp", "nintendo ds", "gba", "dvd", "blu-ray", "skull island", "figure"]
+  - id: pirates-of-the-caribbean-at-worlds-end-ps2
+    title: "Pirates of the Caribbean: At World's End"
+    shelf_only: true
+    ebay:
+      query: "Pirates of the Caribbean World's End (ps2, \"playstation 2\")"
+      negative: ["xbox", "ps3", "wii", "psp", "nintendo ds", "pc", "dvd", "blu-ray", "jack sparrow"]
+  - id: pirates-of-the-caribbean-the-legend-of-jack-sparrow-ps2
+    title: "Pirates of the Caribbean: The Legend of Jack Sparrow"
+    shelf_only: true
+    ebay:
+      query: "Pirates of the Caribbean Legend of Jack Sparrow (ps2, \"playstation 2\")"
+      negative: ["pc", "dvd", "blu-ray", "world's end", "worlds end"]
+  - id: playboy-the-mansion-ps2
+    title: "Playboy: The Mansion"
+    shelf_only: true
+    ebay:
+      query: "Playboy Mansion (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "magazine", "dvd"]
+  - id: prince-of-persia-the-two-thrones-ps2
+    title: "Prince of Persia: The Two Thrones"
+    shelf_only: true
+    ebay:
+      query: "Prince of Persia Two Thrones (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "pc", "psp", "trilogy", "ps3", "hd", "dvd"]
+  - id: the-simpsons-road-rage-ps2
+    title: "The Simpsons: Road Rage"
+    shelf_only: true
+    ebay:
+      query: "Simpsons Road Rage (ps2, \"playstation 2\")"
+      negative: ["xbox", "gamecube", "gba", "game boy", "hit & run", "hit and run", "dvd"]
+  - id: spider-man-3-ps2
+    title: "Spider-Man 3"
+    shelf_only: true
+    ebay:
+      query: "Spider-Man 3 (ps2, \"playstation 2\")"
+      negative: ["xbox", "ps3", "playstation 3", "wii", "psp", "nintendo ds", "gba", "pc", "dvd", "blu-ray", "figure"]
+      require: ["3"]
+  - id: syphon-filter-dark-mirror-ps2
+    title: "Syphon Filter: Dark Mirror"
+    shelf_only: true
+    ebay:
+      query: "Syphon Filter Dark Mirror (ps2, \"playstation 2\")"
+      negative: ["psp", "logan's shadow", "logans shadow", "omega strain"]
+  - id: total-overdose-ps2
+    title: "Total Overdose"
+    shelf_only: true
+    ebay:
+      query: "Total Overdose (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "gungrave"]
+  - id: transformers-the-game-ps2
+    title: "Transformers: The Game"
+    shelf_only: true
+    ebay:
+      query: "Transformers The Game (ps2, \"playstation 2\")"
+      negative: ["xbox", "ps3", "wii", "psp", "nintendo ds", "pc", "revenge of the fallen", "figure", "toy", "dvd", "blu-ray"]
+      require: ["the game"]
+  - id: van-helsing-ps2
+    title: "Van Helsing"
+    shelf_only: true
+    ebay:
+      query: "Van Helsing (ps2, \"playstation 2\")"
+      negative: ["xbox", "pc", "dvd", "blu-ray", "gba"]

@@ -34,6 +34,7 @@ games:
 | `ebay.negative` | no | Terms that disqualify a listing |
 | `ebay.require` | no | Words every listing must contain (see below) |
 | `barcodes` | no | Codes printed on the game's boxes, so the site's scanner finds the entry; see below |
+| `shelf_only` | no | `true` for a game kept so shelves can hold it: priced weekly, never on a trending board; see below |
 
 Parsing is strict: an unknown key fails CI rather than being ignored, so a typo
 in a pull request is caught immediately.
@@ -223,6 +224,31 @@ Supabase until `go run ./cmd/barcodes -reports` reviews them. A pairing joins
 the catalog when eBay's listings for that code are this game, or, for a code
 eBay US has never listed, when two different people agree. Everything else is
 printed for a person to look at.
+
+## Shelf-only games
+
+The catalog is curated: a game is on the boards because its market is worth
+watching. A shelf holds more than that, and a copy of a game nobody collects
+for the price still needs a name, a barcode and a value. `shelf_only: true`
+adds such a game without putting it on the boards:
+
+```yaml
+  - id: uncharted-2-among-thieves-ps3
+    title: "Uncharted 2: Among Thieves"
+    shelf_only: true
+    ebay:
+      query: "Uncharted 2 Among Thieves (ps3, \"playstation 3\")"
+      negative: ["greatest hits", "game of the year"]
+```
+
+A shelf-only game is in `catalog.json`, search and the scanner like any
+other, and its price is in `prices.json` and on its platform's table. It is
+priced once a week (`ShelfOnlyEveryDays` in `internal/pipeline`) and the runs
+in between carry that price over without a call, so a few hundred of them
+cost the quota about as much as a dozen board games. It never ranks on a
+trending board. The query follows the same rules as any entry, and a game
+that turns out to have a market worth watching drops the flag and joins the
+boards on the next run.
 
 ## Annotations
 

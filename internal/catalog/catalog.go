@@ -124,7 +124,13 @@ type Game struct {
 	Ebay     EbayHints `yaml:"ebay" json:"-"`
 	Info     *Info     `yaml:"info,omitempty" json:"info,omitempty"`
 	Barcodes []Barcode `yaml:"barcodes,omitempty" json:"-"`
-	Platform Platform  `yaml:"-" json:"platform"`
+	// ShelfOnly marks a game that is in the catalog so a shelf can hold it,
+	// not because its market is worth watching: it is priced once a week
+	// and never ranks on a trending board. Someone's shelf holds plenty of
+	// games nobody collects for the price, and those copies still need a
+	// value and a barcode to scan.
+	ShelfOnly bool     `yaml:"shelf_only,omitempty" json:"shelf_only,omitempty"`
+	Platform  Platform `yaml:"-" json:"platform"`
 }
 
 type Annotation struct {

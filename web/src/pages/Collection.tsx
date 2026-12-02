@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAccount } from '@/lib/account'
 import { useJson } from '@/lib/data'
 import { conditionColor, heat, money, moneyExact, pct, signedMoney } from '@/lib/format'
+import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import { usePriceIndex } from '@/lib/prices'
 import { onShelf, shelfValue, soldSummary, type CollectionItem, type ShelfLine, type ShelfValue } from '@/lib/shelf'
 import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
@@ -80,7 +81,7 @@ function Shelf() {
   const items = [...account.collection.data.values()]
   const byId = new Map<string, CatalogGame>(catalog.status === 'ready' ? catalog.data.games.map((g) => [g.id, g]) : [])
   const sold = soldSummary(items)
-  const value = shelfValue(items, index)
+  const value = shelfValue(items, index, 5, (id) => byId.get(id)?.region)
   const nameOf = (l: ShelfLine) => byId.get(l.item.game_id)?.title ?? l.item.game_id
   // A store from before migration 0004 has no copy ids: it reads, it does not write.
   const writable = value.copies_supported
@@ -164,6 +165,8 @@ function Shelf() {
                           <p className="eyebrow mt-0.5">
                             {game ? PLATFORM_SHORT[game.platform] : 'no longer tracked'}
                             {position && ` · ${position}`}
+                            {l.item.region && ` · ${l.item.region}`}
+                            {l.item.serial && ` · ${l.item.serial}`}
                             {l.entry?.stale && ' · stale'}
                           </p>
                         </td>
@@ -175,7 +178,16 @@ function Shelf() {
                         <td className="p-2 text-right">
                           {/* The price is for the copy's condition, so the condition sits under it. */}
                           <div className="flex flex-col items-end">
-                            <span className="tabular text-xs font-bold">{money(l.price_cents)}</span>
+                            {l.other_release_cents !== null ? (
+                              <span
+                                className="tabular text-xs text-[var(--muted-foreground)]"
+                                title={`The price is for the ${game?.region ?? 'NTSC-U'} release and this copy is ${l.item.region}: shown for reference, not added to the shelf value.`}
+                              >
+                                {game?.region ?? 'NTSC-U'} {money(l.other_release_cents)}
+                              </span>
+                            ) : (
+                              <span className="tabular text-xs font-bold">{money(l.price_cents)}</span>
+                            )}
                             <span className="flex items-center gap-1.5">
                               <span className="h-1 w-4" style={{ background: conditionColor(l.item.condition) }} aria-hidden />
                               <span className="eyebrow">
@@ -284,8 +296,10 @@ function About({
       <p className="eyebrow">Shelf value</p>
       <p className="tabular text-3xl font-bold">{money(value.total_cents)}</p>
       <p className="eyebrow mt-2">
-        {countLabel} · {value.priced} priced · {value.unpriced} unpriced at their condition · asking prices, not appraisals
+        {countLabel} · {value.priced} priced · {value.unpriced} unpriced at their condition
+        {value.other_release > 0 && ` (${value.other_release} from another region)`} · asking prices, not appraisals
       </p>
+      <LandedLine cents={value.total_cents} />
 
       {/* The shelf read against what it cost, for the copies where both numbers exist. */}
       <div className="mt-4 border-t-2 border-dotted border-[var(--input)] pt-3">
@@ -332,5 +346,21 @@ function About({
 
       <ShelfReport items={items} variant="section" />
     </Window>
+  )
+}
+
+/**
+ * In reais, what the same shelf would cost to bring in from the US today: the
+ * asking total times the landing factor. A replacement figure, not a resale
+ * one; Brazilian marketplaces price on their own.
+ */
+function LandedLine({ cents }: { cents: number }) {
+  const currency = useCurrency()
+  if (currency.shown !== 'BRL' || cents <= 0) return null
+  return (
+    <p className="eyebrow mt-1" title="US shipping and forwarder, international freight, 60% import duty, then ICMS on top">
+      Landed from the US ≈ {money(Math.round(cents * LANDED_FACTOR))} · ×{LANDED_FACTOR.toFixed(2)} for freight, 60% duty
+      and ICMS · estimate
+    </p>
   )
 }

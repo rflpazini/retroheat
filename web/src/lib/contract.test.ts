@@ -28,6 +28,14 @@ describe.skipIf(!present)('collector output matches the frontend contract', () =
     expect(typeof meta.counts.failed).toBe('number')
     expect(Array.isArray(meta.platforms)).toBe(true)
     if ('series_version' in meta) expect(typeof meta.series_version).toBe('number')
+    if (meta.counts.weekly !== undefined) expect(typeof meta.counts.weekly).toBe('number')
+    // The rate the site converts to reais with; absent until one has been read.
+    if (meta.fx !== undefined) {
+      expect(typeof meta.fx.usd_brl).toBe('number')
+      expect(meta.fx.usd_brl).toBeGreaterThan(0)
+      expect(meta.fx.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      expect(typeof meta.fx.source).toBe('string')
+    }
     if (meta.counts.per_platform) {
       for (const p of meta.platforms) expect(typeof meta.counts.per_platform[p]).toBe('number')
     }
@@ -72,6 +80,7 @@ describe.skipIf(!present)('collector output matches the frontend contract', () =
       expect(typeof g.title).toBe('string')
       expect(typeof g.stale).toBe('boolean')
       expect(typeof g.as_of).toBe('string')
+      if ('shelf_only' in g) expect(g.shelf_only).toBe(true)
       // Percentages are explicitly nullable until enough history exists.
       expect(['number', 'object']).toContain(typeof g.pct_7d)
       // Data written before the one-day window existed lacks the key.
@@ -135,6 +144,12 @@ describe.skipIf(!present)('collector output matches the frontend contract', () =
     const detail = read<GameDetail>(`games/${sample.id}.json`)
     expect(detail.id).toBe(sample.id)
     expect(typeof detail.ebay_url).toBe('string')
+
+    // A shelf-only game says so in every file a page reads it from.
+    for (const g of catalog.games.filter((c) => c.shelf_only !== undefined)) {
+      expect(g.shelf_only).toBe(true)
+      expect(read<GameDetail>(`games/${g.id}.json`).shelf_only).toBe(true)
+    }
 
     const history = read<HistoryFile>(`history/${sample.id}.json`)
     expect(history.id).toBe(sample.id)

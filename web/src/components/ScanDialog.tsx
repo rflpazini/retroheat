@@ -2,6 +2,8 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { ScanBarcode, Flashlight } from 'lucide-react'
 import { useAccount } from '@/lib/account'
 import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeHit, type BarcodeIndexFile } from '@/lib/barcode'
+import { DEFAULT_REGION, isRegion, regionFromBarcode } from '@/lib/region'
+import { dollarSign } from '@/lib/currency'
 import { useJson } from '@/lib/data'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
@@ -288,10 +290,15 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
 
   async function add(step: Found, condition: Condition, paid: number | null) {
     const { game, hit, code } = step
+    // A Japanese box paired with an entry that prices another release is a
+    // copy of the Japanese one; only a JAN settles a region by itself.
+    const jan = regionFromBarcode(code)
+    const region = jan && jan !== (isRegion(game.region) ? game.region : DEFAULT_REGION) ? jan : null
     const row = await account.addCopy(game.id, condition, {
       paid_cents: paid,
       edition: hit.variant,
       barcode: code,
+      region,
       quiet: true,
     })
     if (!row) {
@@ -599,7 +606,7 @@ function Confirm({
               <span className="eyebrow mb-1 block">Paid</span>
               <span className="flex items-center gap-1.5">
                 <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                  $
+                  {dollarSign()}
                 </span>
                 <input
                   type="text"

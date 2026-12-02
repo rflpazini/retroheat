@@ -740,6 +740,71 @@ describe.skipIf(!present)('the shelf pages against real collector output', () =>
     expect(within(dialog).queryByRole('group', { name: 'Edition' })).toBeNull()
   })
 
+  it('reads the region from a typed serial, saves both, and stops summing the copy', async () => {
+    if (!priced) return
+    const { backend, state } = memoryBackend({
+      user: testUser,
+      collection: [{ game_id: priced.id, condition: 'cib', added_at: '2026-09-07T00:00:00Z' }],
+    })
+    renderShell('/collection', <Route path="collection" element={<Collection />} />, backend)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: ownAs(priced.title, 'Complete') }))
+    await user.click(await screen.findByRole('menuitem', { name: /get info/i }))
+    const dialog = await screen.findByRole('dialog', { name: `${priced.title} Info` })
+    const regions = within(dialog).getByRole('group', { name: 'Region' })
+    expect(within(regions).getByRole('button', { name: 'NTSC-U' }).getAttribute('aria-pressed')).toBe('true')
+
+    await user.type(within(dialog).getByRole('textbox', { name: /serial/i }), 'sles 52541')
+    await user.tab()
+    expect(within(regions).getByRole('button', { name: 'PAL' }).getAttribute('aria-pressed')).toBe('true')
+    expect((within(dialog).getByRole('textbox', { name: /serial/i }) as HTMLInputElement).value).toBe('SLES-52541')
+    expect(dialog.textContent).toMatch(/stays out of the shelf value/i)
+
+    await user.click(within(dialog).getByRole('button', { name: /^save$/i }))
+    await waitFor(() => expect(state.copyOf(priced.id)?.region).toBe('PAL'))
+    expect(state.copyOf(priced.id)?.serial).toBe('SLES-52541')
+    // The row names the release and shows the entry's price only for reference.
+    await waitFor(() => expect(screen.getByText(/SLES-52541/)).toBeDefined())
+    expect(screen.getByTitle(/shown for reference, not added to the shelf value/i)).toBeDefined()
+  })
+
+  it('refuses a serial it cannot read and keeps the window open', async () => {
+    if (!priced) return
+    const { backend, state } = memoryBackend({
+      user: testUser,
+      collection: [{ game_id: priced.id, condition: 'loose', added_at: '2026-09-07T00:00:00Z' }],
+    })
+    renderShell('/collection', <Route path="collection" element={<Collection />} />, backend)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: ownAs(priced.title, 'Loose') }))
+    await user.click(await screen.findByRole('menuitem', { name: /get info/i }))
+    const dialog = await screen.findByRole('dialog', { name: `${priced.title} Info` })
+    await user.type(within(dialog).getByRole('textbox', { name: /serial/i }), 'SL/US')
+    await user.click(within(dialog).getByRole('button', { name: /^save$/i }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/serial/i)
+    expect(state.copyOf(priced.id)?.serial).toBeNull()
+  })
+
+  it('offers no region or serial on a store from before migration 0007', async () => {
+    if (!priced) return
+    const { backend } = memoryBackend({
+      user: testUser,
+      collection: [{ game_id: priced.id, condition: 'loose', added_at: '2026-09-07T00:00:00Z' }],
+    })
+    const list = backend.listCollection
+    backend.listCollection = async () => (await list()).map(({ region: _r, serial: _s, ...rest }) => rest)
+    renderShell('/collection', <Route path="collection" element={<Collection />} />, backend)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: ownAs(priced.title, 'Loose') }))
+    await user.click(await screen.findByRole('menuitem', { name: /get info/i }))
+    const dialog = await screen.findByRole('dialog', { name: `${priced.title} Info` })
+    expect(within(dialog).queryByRole('group', { name: 'Region' })).toBeNull()
+    expect(within(dialog).queryByRole('textbox', { name: /serial/i })).toBeNull()
+  })
+
   it('refuses a day it cannot read and notes over 500 characters, and keeps the window open', async () => {
     if (!priced) return
     const { backend, state } = memoryBackend({
