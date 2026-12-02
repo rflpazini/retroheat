@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createWedge, isEditable } from './wedge'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createWedge, isEditable, readerSeen, rememberReader } from './wedge'
 
 /** Types keys as a reader would: one every `gap` ms, starting at `start`. */
 function type(feed: (k: string, t: number) => boolean, keys: string[], gap: number, start = 1000): boolean[] {
@@ -70,5 +70,30 @@ describe('isEditable', () => {
     expect(isEditable(area)).toBe(true)
     expect(isEditable(div)).toBe(false)
     expect(isEditable(null)).toBe(false)
+  })
+})
+
+describe('a barcode reader seen in this browser', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it('is unknown until one scans, and known after', () => {
+    localStorage.clear()
+    expect(readerSeen()).toBe(false)
+    rememberReader()
+    expect(readerSeen()).toBe(true)
+  })
+
+  it('reads as unknown, and does not throw, where storage is refused', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'QuotaExceededError')
+    })
+    expect(() => rememberReader()).not.toThrow()
+    expect(readerSeen()).toBe(false)
   })
 })

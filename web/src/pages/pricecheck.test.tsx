@@ -12,6 +12,7 @@ import type { BarcodeIndexFile } from '../lib/barcode'
 import type { ScanDeps } from '../lib/scanner'
 import { fakeScanner } from '../lib/scanner-fake'
 import type { CatalogFile, PriceIndexFile } from '../lib/types'
+import { AppShell } from '../components/AppShell'
 import { PriceCheck } from './PriceCheck'
 
 const dataDir = path.resolve(__dirname, '../../../data')
@@ -244,6 +245,24 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
     await sleep(50)
     for (const key of [...hit.code.slice(1), 'Enter']) fireEvent.keyDown(window, { key })
     expect(await screen.findByText(/barcode reader ready/i)).toBeDefined()
+  })
+
+  it('counts a reader that scanned on another page and sent the box here', async () => {
+    if (!hit) return
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<AppShell />}>
+            <Route index element={<p>trending page</p>} />
+            <Route path="check" element={<PriceCheck />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByText('trending page')
+    for (const key of [...hit.code.slice(1), 'Enter']) fireEvent.keyDown(window, { key })
+    expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
+    expect(screen.getByText(/barcode reader ready/i)).toBeDefined()
   })
 
   it('does not take a person typing for a reader', async () => {

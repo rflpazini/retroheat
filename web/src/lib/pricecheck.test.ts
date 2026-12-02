@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseCSV } from './csv'
-import { LOT_HEADER, askingFor, lineFor, lotCSV, readerSeen, rememberReader, totals } from './pricecheck'
+import { LOT_HEADER, askingFor, lineFor, lotCSV, totals } from './pricecheck'
 import type { CatalogGame, PriceEntry } from './types'
 
 const index = new Map<string, PriceEntry>([
@@ -61,30 +61,5 @@ describe('lotCSV', () => {
 
     const usd = parseCSV(lotCSV(lot.slice(0, 1), byId, index, null, 1.95))
     expect(usd[1].slice(7)).toEqual(['65.00', '', '', '', ''])
-  })
-})
-
-describe('a barcode reader seen in this browser', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    localStorage.clear()
-  })
-
-  it('is unknown until one scans, and known after', () => {
-    localStorage.clear()
-    expect(readerSeen()).toBe(false)
-    rememberReader()
-    expect(readerSeen()).toBe(true)
-  })
-
-  it('reads as unknown, and does not throw, where storage is refused', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new DOMException('denied', 'SecurityError')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('denied', 'QuotaExceededError')
-    })
-    expect(() => rememberReader()).not.toThrow()
-    expect(readerSeen()).toBe(false)
   })
 })

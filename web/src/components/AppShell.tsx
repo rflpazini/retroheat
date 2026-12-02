@@ -19,7 +19,7 @@ import { useJson } from '@/lib/data'
 import { relativeDay } from '@/lib/format'
 import { gamesOnDisk } from '@/lib/meta'
 import { cn } from '@/lib/utils'
-import { useWedge } from '@/lib/wedge'
+import { rememberReader, useWedge } from '@/lib/wedge'
 
 // The scanner and its reader load only when someone opens it; most visits never do.
 const ScanDialog = lazy(() => importFresh(() => import('@/components/ScanDialog')).then((m) => ({ default: m.ScanDialog })))
@@ -194,7 +194,14 @@ function Shell() {
   // A barcode reader in keyboard mode, scanned anywhere on the site, opens
   // the counter with that box on it. The counter and the camera scanner
   // listen for themselves.
-  const scanAnywhere = useCallback((code: string) => navigate(`/check?code=${code}`), [navigate])
+  // Only a reader sends a box here, so the counter can say one is ready.
+  const scanAnywhere = useCallback(
+    (code: string) => {
+      rememberReader()
+      navigate(`/check?code=${code}`)
+    },
+    [navigate],
+  )
   useWedge(scanAnywhere, !account.scanOpen && location.pathname !== '/check')
 
   const title =
