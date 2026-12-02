@@ -1,27 +1,27 @@
 {
- "generated_at": "2026-12-02T07:04:11Z",
+ "generated_at": "2026-12-02T21:34:28Z",
  "source": "ebay-browse",
  "price_kind": "asking",
  "series_version": 3,
  "counts": {
-  "tracked": 1598,
-  "ok": 1453,
-  "stale": 86,
-  "failed": 145,
+  "tracked": 1652,
+  "ok": 1500,
+  "stale": 88,
+  "failed": 152,
   "per_platform": {
    "dreamcast": 139,
-   "gamecube": 189,
+   "gamecube": 190,
    "gb": 98,
    "gba": 162,
    "gbc": 96,
    "n64": 160,
-   "ps2": 261,
-   "ps3": 144,
+   "ps2": 292,
+   "ps3": 161,
    "psp": 147,
    "vita": 143
   }
  },
- "api_calls_used": 1756,
+ "api_calls_used": 1815,
  "platforms": [
   "ps2",
   "ps3",
@@ -33,5 +33,10 @@
   "gb",
   "gbc",
   "gba"
- ]
+ ],
+ "fx": {
+  "usd_brl": 5.5912,
+  "date": "2026-12-02",
+  "source": "Banco Central do Brasil, PTAX (selling rate)"
+ }
 }
