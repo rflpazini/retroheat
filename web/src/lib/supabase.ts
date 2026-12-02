@@ -1,6 +1,7 @@
 import { explainError, retryOnClockSkew, retryWithoutColumns, type ApiError } from '@/lib/retry'
 import {
   BARCODE_COLUMNS,
+  REGION_COLUMNS,
   IMPORT_CHUNK,
   type AuthEvent,
   type AuthUser,
@@ -11,6 +12,7 @@ import {
   type ShelfBackend,
 } from '@/lib/shelf'
 import type { Condition, Edition } from '@/lib/types'
+import type { Region } from '@/lib/region'
 
 export function supabaseEnv(): { url: string; anonKey: string } | null {
   const url = import.meta.env.VITE_SUPABASE_URL
@@ -74,7 +76,8 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
   // supabase/migrations. A key missing from the row altogether means the
   // column does not exist yet: without paid_cents the page hides the field
   // (0003); without id the shelf reads but refuses to write (0004); without
-  // edition the Info window has no edition to offer (0006).
+  // edition the Info window has no edition to offer (0006); without region it
+  // offers no region or serial (0007).
   type Row = {
     id?: string
     game_id: string
@@ -87,6 +90,8 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
     sold_on?: string | null
     edition?: Edition | null
     barcode?: string | null
+    region?: Region | null
+    serial?: string | null
   }
   const toItem = (r: Row): CollectionItem => {
     const copies = 'id' in r
@@ -102,14 +107,20 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       sold_on: copies ? (r.sold_on ?? null) : undefined,
       edition: 'edition' in r ? (r.edition ?? null) : undefined,
       barcode: 'barcode' in r ? (r.barcode ?? null) : undefined,
+      region: 'region' in r ? (r.region ?? null) : undefined,
+      serial: 'serial' in r ? (r.serial ?? null) : undefined,
     }
   }
 
-  // A scanned copy names its edition and barcode; on a store from before
-  // 0006 the insert is refused for those columns and goes again without them,
-  // so the copy is on the shelf either way.
+  // A scanned copy names its edition and barcode, and a copy may name its
+  // region and serial; on a store from before 0006 or 0007 the insert is
+  // refused for those columns and goes again without them, one migration's
+  // columns at a time, so the copy is on the shelf either way and keeps what
+  // the store can hold.
   const insertCopies = (rows: (NewCopy & { user_id: string })[]) =>
-    retryWithoutColumns(rows, BARCODE_COLUMNS, (r) => retryOnClockSkew(() => client.from('collection_items').insert(r).select()))
+    retryWithoutColumns(rows, REGION_COLUMNS, (outer) =>
+      retryWithoutColumns(outer, BARCODE_COLUMNS, (r) => retryOnClockSkew(() => client.from('collection_items').insert(r).select())),
+    )
 
   return {
     async getUser() {
@@ -237,6 +248,14 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       const user_id = await uid()
       const { error } = await retryOnClockSkew(() =>
         client.from('barcode_reports').upsert({ user_id, code, game_id: gameId, created_at: new Date().toISOString() }, { onConflict: 'user_id,code' }),
+      )
+      check(error)
+    },
+    async requestLookup(code) {
+      const user_id = await uid()
+      // Asking twice about one box is the same request; the first stands.
+      const { error } = await retryOnClockSkew(() =>
+        client.from('barcode_requests').upsert({ user_id, code }, { onConflict: 'user_id,code', ignoreDuplicates: true }),
       )
       check(error)
     },

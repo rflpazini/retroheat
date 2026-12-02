@@ -116,15 +116,34 @@ func (c *Client) Quotes(ctx context.Context, g catalog.Game) ([]provider.Quote, 
 
 // Listings runs the game's search and returns every result as the pipeline
 // archives it: id, title, price in cents and currency, nothing judged yet.
+//
+// An entry found by its barcode (ebay.gtin) is searched by that code: the
+// listings attached to the very product on its box, which no keyword search
+// can match as tightly. Its keyword query is the wider search.
 func (c *Client) Listings(ctx context.Context, g catalog.Game) (provider.Sample, error) {
+	if g.Ebay.GTIN != "" {
+		items, err := c.searchGTIN(ctx, g.Ebay.GTIN)
+		if err != nil {
+			return provider.Sample{}, err
+		}
+		return sampleOf("gtin:"+g.Ebay.GTIN, items), nil
+	}
 	return c.sample(ctx, BuildQuery(g))
 }
 
 // HasWideSearch and WideListings satisfy provider.WideningProvider with the
-// WideQuery search.
-func (c *Client) HasWideSearch(g catalog.Game) bool { return WideQuery(g) != "" }
+// WideQuery search, or for an entry searched by barcode, its keyword query.
+func (c *Client) HasWideSearch(g catalog.Game) bool {
+	if g.Ebay.GTIN != "" {
+		return BuildQuery(g) != ""
+	}
+	return WideQuery(g) != ""
+}
 
 func (c *Client) WideListings(ctx context.Context, g catalog.Game) (provider.Sample, error) {
+	if g.Ebay.GTIN != "" {
+		return c.sample(ctx, BuildQuery(g))
+	}
 	q := WideQuery(g)
 	if q == "" {
 		return provider.Sample{}, fmt.Errorf("%s: no wider search than %q", g.ID, BuildQuery(g))
@@ -139,6 +158,10 @@ func (c *Client) sample(ctx context.Context, query string) (provider.Sample, err
 	if err != nil {
 		return provider.Sample{}, err
 	}
+	return sampleOf(query, items), nil
+}
+
+func sampleOf(query string, items []itemSummary) provider.Sample {
 	out := make([]provider.Listing, 0, len(items))
 	for _, it := range items {
 		// An unparseable price is recorded as zero and skipped when judged,
@@ -146,7 +169,7 @@ func (c *Client) sample(ctx context.Context, query string) (provider.Sample, err
 		cents, _ := parseCents(it.Price.Value)
 		out = append(out, provider.Listing{ItemID: it.ItemID, Title: it.Title, PriceCents: cents, Currency: it.Price.Currency})
 	}
-	return provider.Sample{Query: query, Listings: out}, nil
+	return provider.Sample{Query: query, Listings: out}
 }
 
 // QuotesFromListings satisfies provider.ListingProvider. The work lives in the
@@ -281,6 +304,16 @@ func judge(l provider.Listing, g catalog.Game, media classify.Media) verdict {
 }
 
 func (c *Client) search(ctx context.Context, query string) ([]itemSummary, error) {
+	return c.searchWith(ctx, url.Values{"q": {query}})
+}
+
+// searchGTIN finds the listings attached to the eBay product that carries a
+// barcode: the same filters and page as a keyword search, matched by code.
+func (c *Client) searchGTIN(ctx context.Context, gtin string) ([]itemSummary, error) {
+	return c.searchWith(ctx, url.Values{"gtin": {gtin}})
+}
+
+func (c *Client) searchWith(ctx context.Context, params url.Values) ([]itemSummary, error) {
 	token, err := c.token(ctx)
 	if err != nil {
 		return nil, err
@@ -289,12 +322,9 @@ func (c *Client) search(ctx context.Context, query string) ([]itemSummary, error
 		return nil, err
 	}
 
-	params := url.Values{
-		"q":            {query},
-		"category_ids": {videoGamesCategory},
-		"limit":        {pageLimit},
-		"filter":       {searchFilter},
-	}
+	params.Set("category_ids", videoGamesCategory)
+	params.Set("limit", pageLimit)
+	params.Set("filter", searchFilter)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.baseURL+"/buy/browse/v1/item_summary/search?"+params.Encode(), nil)
 	if err != nil {

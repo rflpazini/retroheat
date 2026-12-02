@@ -510,3 +510,39 @@ func TestBarcodeReportsPagesUntilAnEmptyPage(t *testing.T) {
 		t.Errorf("order = %q, want a total order so pages never overlap", got)
 	}
 }
+
+func TestBarcodeRequestsReadsTheQueueOldestFirst(t *testing.T) {
+	t.Parallel()
+	rows := []map[string]any{
+		{"code": "4902370504729", "created_at": "2026-12-01T10:00:00Z"},
+		{"code": "0045496830236", "created_at": "2026-12-01T11:00:00Z"},
+		{"code": "4902370504729", "created_at": "2026-12-02T09:00:00Z"},
+	}
+	var orders []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/v1/barcode_requests" || r.Header.Get("Authorization") != "Bearer service-key" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		orders = append(orders, r.URL.Query().Get("order"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		out := []map[string]any{}
+		for i := offset; i < len(rows) && i < offset+limit; i++ {
+			out = append(out, rows[i])
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := mirror.NewSupabase(srv.URL, "service-key", mirror.WithPageSize(2)).BarcodeRequests(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0] != (mirror.BarcodeRequest{Code: "4902370504729", CreatedAt: "2026-12-01T10:00:00Z"}) {
+		t.Errorf("requests = %+v", got)
+	}
+	if len(orders) == 0 || !strings.HasPrefix(orders[0], "created_at.asc") {
+		t.Errorf("order = %v, want oldest first", orders)
+	}
+}

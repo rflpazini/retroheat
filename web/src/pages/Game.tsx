@@ -13,6 +13,7 @@ import {
 } from 'recharts'
 import { useJson } from '@/lib/data'
 import { conditionColor, formatDate, middleHalf, money } from '@/lib/format'
+import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import {
   CONDITIONS,
   CONDITION_LABELS,
@@ -47,6 +48,17 @@ function PriceFootnotes({ price }: { price: Price | undefined }) {
       {half && <p>middle half {half}</p>}
       <p>{price.n} asking prices</p>
     </div>
+  )
+}
+
+/** In reais, what the copy costs brought in from the US: the asking median times the landing factor. */
+function LandedNote({ cents }: { cents: number | null }) {
+  const currency = useCurrency()
+  if (currency.shown !== 'BRL' || cents == null) return null
+  return (
+    <p className="tabular text-[0.65rem] text-[var(--muted-foreground)]" title="×1.95: US shipping and forwarder, freight, 60% import duty, ICMS. An estimate.">
+      landed ≈ {money(Math.round(cents * LANDED_FACTOR))}
+    </p>
   )
 }
 
@@ -237,6 +249,7 @@ export function Game() {
               <span className="eyebrow">{CONDITION_LABELS[c]}</span>
             </div>
             <p className="tabular text-lg font-bold">{money(latest?.[c] ?? null)}</p>
+            <LandedNote cents={latest?.[c] ?? null} />
             <PriceFootnotes price={boardEntry?.prices[c]} />
           </div>
         ))}
@@ -252,6 +265,16 @@ export function Game() {
           Asking prices from live eBay listings, not sales. Middle half: a quarter of sellers ask
           less, a quarter ask more.
         </p>
+      )}
+      {(game?.shelf_only || boardEntry?.shelf_only) && (
+        // Inside a window, like the site's other notices: loose text on the desktop pattern does not read.
+        <div className="window bevel flex items-start gap-3 p-3">
+          <span className="pixel shrink-0 text-[0.5rem] uppercase text-[var(--primary)]">Weekly</span>
+          <p className="text-xs">
+            On the catalog for the shelves that hold it: priced once a week
+            {boardEntry && ` (last on ${formatDate(boardEntry.as_of)})`}, and never ranked on the trending boards.
+          </p>
+        </div>
       )}
 
       {annotation && (

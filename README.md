@@ -137,6 +137,7 @@ and is hidden entirely when the site is built without it.
   the most you would pay for each; one row per copy you own with its
   condition and, only if you type them, what it cost and when, a note, and
   what it sold for and when; the edition and barcode of a copy you scanned;
+  the region and serial of a copy, if you type them;
   and, when the scanner did not know a box, the code and the game you paired
   it with; with timestamps. Nothing else: no browsing history, no analytics.
 - **Who can see it:** only you. Row-level security in the database scopes every
@@ -160,6 +161,16 @@ and is hidden entirely when the site is built without it.
   [catalog/SCHEMA.md](catalog/SCHEMA.md#barcodes). The home-screen shortcut
   "Scan a game" goes straight to the camera when you are signed in; signed
   out, it asks you to sign in first, and Scan is one tap from there.
+- **Say which release a copy is.** Get Info on a copy takes its region and
+  the serial on its spine (SLES-52541, DOL-GM4J-JPN); a serial fills the
+  region by itself, and a Japanese box (a JAN barcode) is recorded as NTSC-J
+  when scanned. A copy of another release than its entry prices shows that
+  price for reference and stays out of the shelf value. Needs migration
+  `0007_copy_region.sql`.
+- **Read prices in reais.** View ▸ Prices in reais converts every price at
+  the day's PTAX, the Banco Central do Brasil's reference rate, and adds an
+  estimate of what a copy costs landed from the US. See
+  [METHODOLOGY.md](METHODOLOGY.md#10-prices-in-reais).
 - **Delete it any time** from the account menu. That removes the account and
   everything saved with it.
 - **Works without a signal.** The site installs as an app (Add to Home Screen
@@ -167,6 +178,37 @@ and is hidden entirely when the site is built without it.
   seen, so a board opened at a flea market still opens. Your shelf keeps a
   copy on the device too; when the network is away the status strip says so
   and the shelf reads from that copy, read-only.
+
+## Price check and barcode readers
+
+The cheap Bluetooth and USB barcode readers sold for shops work with the
+site as they are: in their keyboard mode (HID, the default on most) a scan
+types the digits and presses Enter, and the site tells a scan from a person
+by speed. Scan a box on any page and it opens **Price check** with that box
+on it; the camera scanner takes reader scans too. No driver, no app, no
+permission.
+
+Price check measures and nothing else: each box with its asking median at
+the condition in hand (a scanned box starts as Complete, change it if the
+manual is missing), in dollars or reais with the landed estimate, and
+**Download list** writes the counter as a CSV for whatever buying or selling
+arithmetic comes next. A box the catalog does not know is paired by title,
+and a Japanese box of an entry that prices the US release shows that price
+only for reference. It works signed out and offline; signed in, a line can
+go straight to the shelf. On an iPhone the on-screen keyboard hides while a
+reader is connected; most readers have a key combination to bring it back.
+
+**A box the site does not know yet is looked up once, then known for
+everyone.** Scanned by someone signed in (in Price check or the camera
+scanner), the code joins a lookup queue. The scheduled job (`cmd/scans`, two
+calls per code, at most 120 a run) asks eBay's catalog which product carries
+that barcode and records the answer in `data/scanned.json`: a box of a game
+the catalog has, a game it lacks (added as a shelf-only entry and priced by
+that very barcode), or a code eBay cannot place, with the reason (often a
+platform the site does not track yet). From the next update on, every phone
+scanning that box reads the answer from the site's own files; nobody's scan
+ever calls eBay. `go run ./cmd/scans -codes-file list.csv` looks up a
+downloaded Price check list by hand.
 
 ## What runs on GitHub Actions
 
@@ -232,7 +274,8 @@ The rules, the archive format and the replay command are in
 5. Run the `scrape` workflow manually once, then let the schedule take over.
 6. Optional, for accounts: create a free [Supabase](https://supabase.com)
    project; run the files under `supabase/migrations/` in order in its SQL
-   editor (lists, price history, paid price, copies, sharing, barcodes); under
+   editor (lists, price history, paid price, copies, sharing, barcodes,
+   copy region, barcode requests); under
    Authentication enable Google (an OAuth client in Google Cloud pointing at
    the project's callback URL) and email, and add your site URL to the
    redirect allow-list; set up custom SMTP before real users, since the

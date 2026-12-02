@@ -27,6 +27,7 @@ export const COLLECTION_HEADER = [
   'added_at',
   'edition',
   'barcode',
+  'serial',
 ]
 
 export const SAVED_HEADER = ['game_id', 'title', 'platform', 'target', 'asking_today', 'saved_at']
@@ -45,7 +46,8 @@ export function collectionCSV(items: CollectionItem[], byId: Map<string, Catalog
         item.game_id,
         titleOf(item.game_id),
         game?.platform ?? platformOf(item.game_id) ?? '',
-        game?.region ?? '',
+        // The copy's own release when it named one, else its entry's.
+        item.region ?? game?.region ?? '',
         item.condition,
         dollars(item.paid_cents),
         item.acquired_on ?? '',
@@ -56,6 +58,7 @@ export function collectionCSV(items: CollectionItem[], byId: Map<string, Catalog
         item.added_at,
         item.edition ?? '',
         item.barcode ?? '',
+        item.serial ?? '',
       ]
     })
   return toCSV([COLLECTION_HEADER, ...rows])

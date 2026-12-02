@@ -11,6 +11,8 @@ export interface MemoryState {
   collection: Map<string, CollectionItem>
   /** Barcodes paired with games by hand: code to game id. */
   barcodePairs: Map<string, string>
+  /** Unknown barcodes queued for a lookup. */
+  requests: Set<string>
   /** The copies of a game still on the shelf, in the order they were added. */
   copiesOf(gameId: string): CollectionItem[]
   /** The first such copy, for tests that speak of "the" copy of a game. */
@@ -63,6 +65,8 @@ export function memoryBackend(
     paid_cents: c.paid_cents ?? null,
     edition: c.edition ?? null,
     barcode: c.barcode ?? null,
+    region: c.region ?? null,
+    serial: c.serial ?? null,
   }))
   const savedRows = (seed.saved ?? []).map((s): SavedGame =>
     typeof s === 'string' ? { game_id: s, created_at: SEED_DAY, target_cents: null } : { ...s, target_cents: s.target_cents ?? null },
@@ -73,6 +77,7 @@ export function memoryBackend(
     saved: new Map(savedRows.map((s) => [s.game_id, s])),
     collection: new Map(seeded.map((c) => [c.id, c])),
     barcodePairs: new Map((seed.barcodePairs ?? []).map((p) => [p.code, p.game_id])),
+    requests: new Set(),
     copiesOf(gameId) {
       return [...state.collection.values()].filter((c) => c.game_id === gameId && onShelf(c))
     },
@@ -152,6 +157,8 @@ export function memoryBackend(
         sold_on: null,
         edition: copy.edition ?? null,
         barcode: copy.barcode ?? null,
+        region: copy.region ?? null,
+        serial: copy.serial ?? null,
       }
       state.collection.set(item.id!, item)
       return item
@@ -179,6 +186,10 @@ export function memoryBackend(
       requireUser()
       state.barcodePairs.set(code, gameId)
     },
+    async requestLookup(code) {
+      requireUser()
+      state.requests.add(code)
+    },
     async getProfile() {
       requireUser()
       return state.profile
@@ -194,6 +205,7 @@ export function memoryBackend(
       state.saved.clear()
       state.collection.clear()
       state.barcodePairs.clear()
+      state.requests.clear()
       state.profile = null
       state.user = null
       emit('signed-out')

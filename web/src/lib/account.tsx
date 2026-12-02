@@ -13,6 +13,7 @@ import {
   type ShelfBackend,
 } from '@/lib/shelf'
 import { isAuthEnabled, loadSupabaseBackend } from '@/lib/supabase'
+import type { Region } from '@/lib/region'
 import type { Condition, Edition } from '@/lib/types'
 
 export type AccountStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in'
@@ -23,6 +24,9 @@ export interface AddCopyExtra {
   edition?: Edition | null
   /** The barcode it was scanned from, as 13 digits. */
   barcode?: string | null
+  /** Its release when that is not its entry's, as a Japanese box scanned for a US entry. */
+  region?: Region | null
+  serial?: string | null
   /**
    * Skip the window asking what it cost. The scanner asks for the price
    * itself, and a window popping up between two boxes would stop the run.
@@ -89,6 +93,11 @@ export interface Account {
   barcodePairs: () => Promise<BarcodePair[]>
   /** Remembers which game a barcode belongs to; says on the status strip when it could not. */
   saveBarcodePair: (code: string, gameId: string) => Promise<void>
+  /**
+   * Queues an unknown barcode for the scheduled lookup; true when queued.
+   * Quiet on failure: a store without migration 0008 still scans.
+   */
+  requestLookup: (code: string) => Promise<boolean>
   /** Set when the lists came from the copy kept on this device because the network failed; says when that copy was saved. */
   offline: { at: string } | null
   /** The last failed write, in the backend's words; cleared by the next success. */
@@ -148,6 +157,7 @@ const disabled: Account = {
   closeScan: () => {},
   barcodePairs: async () => [],
   saveBarcodePair: noop,
+  requestLookup: async () => false,
   offline: null,
   error: null,
   signInError: null,
@@ -570,6 +580,8 @@ function AccountState({
       if (fields.paid_cents != null) copy.paid_cents = fields.paid_cents
       if (fields.edition) copy.edition = fields.edition
       if (fields.barcode) copy.barcode = fields.barcode
+      if (fields.region) copy.region = fields.region
+      if (fields.serial) copy.serial = fields.serial
       const temp = `pending-${++tempSeq.current}`
       inFlight.current.add(temp)
       patchShelf((next) =>
@@ -581,6 +593,8 @@ function AccountState({
           paid_cents: copy.paid_cents ?? null,
           edition: copy.edition ?? null,
           barcode: copy.barcode ?? null,
+          region: copy.region ?? null,
+          serial: copy.serial ?? null,
         }),
       )
       const from = locationRef.current.pathname
@@ -742,6 +756,19 @@ function AccountState({
       return []
     }
   }, [ensure])
+  const requestLookup = useCallback(
+    async (code: string): Promise<boolean> => {
+      if (statusRef.current !== 'signed-in') return false
+      try {
+        const b = await ensure()
+        await b.requestLookup(code)
+        return true
+      } catch {
+        return false
+      }
+    },
+    [ensure],
+  )
   const saveBarcodePair = useCallback(
     async (code: string, gameId: string) => {
       try {
@@ -812,6 +839,7 @@ function AccountState({
       closeScan,
       barcodePairs,
       saveBarcodePair,
+      requestLookup,
       offline,
       error,
       signInError,
@@ -850,6 +878,7 @@ function AccountState({
     closeScan,
     barcodePairs,
     saveBarcodePair,
+    requestLookup,
     offline,
     error,
     signInError,

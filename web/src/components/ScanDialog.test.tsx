@@ -187,6 +187,8 @@ describe.skipIf(!present)('scanning a box onto the shelf', () => {
     view.code = '4901234567894'
     expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
     expect(document.body.textContent).toContain('4 901234 567894')
+    // The unknown box is queued for the scheduled lookup as well.
+    await waitFor(() => expect(state.requests.has('4901234567894')).toBe(true))
     await user.type(screen.getByLabelText(/find the game/i), 'silent hill 2')
     const hits = await screen.findByRole('list', { name: /matching games/i })
     await user.click(within(hits).getAllByRole('button')[0])

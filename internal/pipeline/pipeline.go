@@ -18,10 +18,12 @@ import (
 	"github.com/rflpazini/retroheat/internal/budget"
 	"github.com/rflpazini/retroheat/internal/catalog"
 	"github.com/rflpazini/retroheat/internal/classify"
+	"github.com/rflpazini/retroheat/internal/fx"
 	"github.com/rflpazini/retroheat/internal/history"
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/provider"
 	"github.com/rflpazini/retroheat/internal/rawarchive"
+	"github.com/rflpazini/retroheat/internal/scanned"
 	"github.com/rflpazini/retroheat/internal/snapshot"
 	"github.com/rflpazini/retroheat/internal/trending"
 )
@@ -29,6 +31,10 @@ import (
 const (
 	PlatformBoardSize = 25
 	GlobalBoardSize   = 20
+	// ShelfOnlyEveryDays is how often a shelf-only game is priced. Its
+	// price is a shelf's estimate, not a market to watch, and a week keeps
+	// a few hundred such games inside the free quota the boards rely on.
+	ShelfOnlyEveryDays = 7
 )
 
 type Options struct {
@@ -53,6 +59,10 @@ type Options struct {
 	// the game files. A signal, never the run's purpose: without one, or when
 	// the read fails, the figures the last run published stand.
 	Counter mirror.Counter
+	// FX, when set, is read once per run for the dollar in reais. Like the
+	// shelf counts it is a convenience: a failed read keeps the rate the
+	// last run published, and never costs the run its prices.
+	FX fx.Source
 }
 
 type Result struct {
@@ -64,7 +74,10 @@ type Result struct {
 	Failed   int
 	Unpriced int
 	// Widened counts the games that needed a second, wider search.
-	Widened  int
+	Widened int
+	// Weekly counts the shelf-only games carried over because their week
+	// was not up: no call spent, and not stale.
+	Weekly   int
 	APICalls int
 }
 
@@ -80,12 +93,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 
-	games, err := catalog.Load(o.CatalogDir)
+	games, err := loadGames(o.CatalogDir, o.DataDir)
 	if err != nil {
 		return Result{}, err
-	}
-	if err := catalog.Validate(games); err != nil {
-		return Result{}, fmt.Errorf("catalog validation failed: %w", err)
 	}
 	anns, err := catalog.LoadAnnotations(filepath.Join(o.CatalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
@@ -135,7 +145,37 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	}
 	var mirrored []mirror.Row
 
+	// Which shelf-only games rest this run is settled before any call, so
+	// the reserve each search keeps for later games counts only the games
+	// that will actually be priced.
+	resting := make([]bool, len(games))
+	toPrice := 0
 	for i, g := range games {
+		if g.ShelfOnly {
+			r, err := restsThisRun(historyDir, g.ID, o.Now)
+			if err != nil {
+				return Result{}, err
+			}
+			// Carrying needs something to carry; without a board entry the
+			// game is priced now rather than missing from shelves all week.
+			if _, ok := carryOver(previous[g.Platform], g.ID); r && ok {
+				resting[i] = true
+				continue
+			}
+		}
+		toPrice++
+	}
+
+	for i, g := range games {
+		if resting[i] {
+			carried, _ := carryOver(previous[g.Platform], g.ID)
+			carried.Stale = false
+			carried.ShelfOnly = true
+			boards[g.Platform] = append(boards[g.Platform], carried)
+			res.Weekly++
+			continue
+		}
+		toPrice--
 		var (
 			quotes  []provider.Quote
 			widened bool
@@ -145,7 +185,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			err = provider.ErrRateLimited
 			raw.Record(g.ID, "", nil, err)
 		} else {
-			reserve := (len(games) - i - 1) * o.Provider.CostPerGame()
+			reserve := toPrice * o.Provider.CostPerGame()
 			if quotes, widened, err = priceOne(ctx, o, g, raw, reserve); errors.Is(err, provider.ErrRateLimited) {
 				log.Error("provider rate limited; not calling it again this run", slog.String("game", g.ID))
 				rateLimited = true
@@ -167,6 +207,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			res.Failed++
 			if carried, ok := carryOver(previous[g.Platform], g.ID); ok {
 				carried.Stale = true
+				carried.ShelfOnly = g.ShelfOnly
 				boards[g.Platform] = append(boards[g.Platform], carried)
 				res.Stale++
 			}
@@ -199,12 +240,13 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		}
 
 		board := snapshot.LatestGame{
-			ID:      g.ID,
-			Title:   g.Title,
-			Region:  g.Region,
-			Variant: g.Variant,
-			Prices:  pricesFrom(quotes),
-			AsOf:    today,
+			ID:        g.ID,
+			Title:     g.Title,
+			Region:    g.Region,
+			Variant:   g.Variant,
+			Prices:    pricesFrom(quotes),
+			AsOf:      today,
+			ShelfOnly: g.ShelfOnly,
 		}
 		if m, ok := trending.Measure(hf.Points, o.Now.UTC()); ok {
 			board.Pct1d, board.Pct7d, board.Pct30d = m.Pct1d, m.Pct7d, m.Pct30d
@@ -217,6 +259,11 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		boards[g.Platform] = append(boards[g.Platform], board)
 		res.OK++
 
+		// The boards rank the curated catalog; a game kept for shelves
+		// would crowd it with moves nobody collects for.
+		if g.ShelfOnly {
+			continue
+		}
 		if e, ok := trending.Compute(trending.Input{
 			ID: g.ID, Title: g.Title, Platform: g.Platform, Points: hf.Points,
 		}, o.Now.UTC()); ok {
@@ -302,9 +349,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		Source:        o.Provider.Name(),
 		PriceKind:     o.Provider.Kind(),
 		SeriesVersion: classify.SeriesVersion,
-		Counts:        snapshot.Counts{Tracked: res.Tracked, OK: res.OK, Stale: res.Stale, Failed: res.Failed, PerPlatform: countsOf(onDisk)},
+		Counts:        snapshot.Counts{Tracked: res.Tracked, OK: res.OK, Stale: res.Stale, Failed: res.Failed, Weekly: res.Weekly, PerPlatform: countsOf(onDisk)},
 		APICallsUsed:  res.APICalls,
 		Platforms:     allPlatforms,
+		FX:            currentRate(ctx, o, log),
 	}
 	if err := snapshot.WriteMeta(o.DataDir, meta); err != nil {
 		return Result{}, err
@@ -322,6 +370,24 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 	return res, nil
+}
+
+// currentRate is today's dollar in reais, or the last one published when the
+// source fails or there is none.
+func currentRate(ctx context.Context, o Options, log *slog.Logger) *fx.Rate {
+	if o.FX != nil {
+		r, err := o.FX.Latest(ctx, o.Now)
+		if err == nil {
+			return &r
+		}
+		log.Error("dollar rate not read; keeping the last published", slog.String("err", err.Error()))
+	}
+	prev, err := snapshot.ReadMeta(o.DataDir)
+	if err != nil {
+		log.Error("previous meta unreadable; publishing no dollar rate", slog.String("err", err.Error()))
+		return nil
+	}
+	return prev.FX
 }
 
 // shelfLookup answers what games/<id>.json should say about the shelves a
@@ -441,6 +507,25 @@ func priceOne(ctx context.Context, o Options, g catalog.Game, raw *rawarchive.Ru
 	return quotes, widened, err
 }
 
+// restsThisRun reports whether a shelf-only game was priced too recently to
+// be priced again: its last point is younger than ShelfOnlyEveryDays. A
+// missed run costs nothing, since the next one finds the game due.
+func restsThisRun(historyDir, id string, now time.Time) (bool, error) {
+	hf, err := history.Read(historyDir, id)
+	if err != nil {
+		return false, err
+	}
+	if len(hf.Points) == 0 {
+		return false, nil
+	}
+	last, err := time.Parse(time.DateOnly, hf.Points[len(hf.Points)-1].Date)
+	if err != nil {
+		return false, nil
+	}
+	today, _ := time.Parse(time.DateOnly, now.UTC().Format(time.DateOnly))
+	return today.Sub(last) < ShelfOnlyEveryDays*24*time.Hour, nil
+}
+
 func nonEmpty(quotes []provider.Quote, err error) ([]provider.Quote, error) {
 	if err != nil {
 		return nil, err
@@ -515,12 +600,9 @@ func platformsOf(games []catalog.Game) []catalog.Platform {
 // anything, for when only the editorial layer changed and a full run would
 // spend the day's API budget to republish a paragraph.
 func WriteCatalogOnly(dataDir, catalogDir string, now time.Time) error {
-	games, err := catalog.Load(catalogDir)
+	games, err := loadGames(catalogDir, dataDir)
 	if err != nil {
 		return err
-	}
-	if err := catalog.Validate(games); err != nil {
-		return fmt.Errorf("catalog validation failed: %w", err)
 	}
 	anns, err := catalog.LoadAnnotations(filepath.Join(catalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
@@ -539,16 +621,39 @@ func WriteCatalogOnly(dataDir, catalogDir string, now time.Time) error {
 	return snapshot.WritePrices(dataDir, snapshot.PriceIndexFrom(today, onDisk))
 }
 
+// loadGames is the curated catalog plus the games and codes the scan job
+// found (data/scanned.json), validated together. The curated catalog wins
+// any disagreement, so the store can never make a valid catalog invalid.
+func loadGames(catalogDir, dataDir string) ([]catalog.Game, error) {
+	games, err := catalog.Load(catalogDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := catalog.Validate(games); err != nil {
+		return nil, fmt.Errorf("catalog validation failed: %w", err)
+	}
+	store, err := scanned.Read(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	games = scanned.Merge(games, store)
+	if err := catalog.Validate(games); err != nil {
+		return nil, fmt.Errorf("%s does not fit the catalog: %w", scanned.FileName, err)
+	}
+	return games, nil
+}
+
 func catalogEntries(games []catalog.Game) []snapshot.CatalogGame {
 	out := make([]snapshot.CatalogGame, 0, len(games))
 	for _, g := range games {
 		entry := snapshot.CatalogGame{
-			ID:       g.ID,
-			Title:    g.Title,
-			Platform: g.Platform,
-			Region:   g.Region,
-			Variant:  g.Variant,
-			IGDBID:   g.IGDBID,
+			ID:        g.ID,
+			Title:     g.Title,
+			Platform:  g.Platform,
+			Region:    g.Region,
+			Variant:   g.Variant,
+			IGDBID:    g.IGDBID,
+			ShelfOnly: g.ShelfOnly,
 		}
 		if g.Info != nil {
 			entry.Info = &snapshot.CatalogInfo{
@@ -565,15 +670,16 @@ func gameDetails(games []catalog.Game, anns map[string]catalog.Annotation, shelf
 	out := make([]snapshot.GameDetail, 0, len(games))
 	for _, g := range games {
 		d := snapshot.GameDetail{
-			ID:       g.ID,
-			Title:    g.Title,
-			Platform: g.Platform,
-			Region:   g.Region,
-			Variant:  g.Variant,
-			IGDBID:   g.IGDBID,
-			EbayURL:  "https://www.ebay.com/sch/i.html?_nkw=" + url.QueryEscape(g.Ebay.Query),
-			Info:     g.Info,
-			Shelf:    shelf(g.ID),
+			ID:        g.ID,
+			Title:     g.Title,
+			Platform:  g.Platform,
+			Region:    g.Region,
+			Variant:   g.Variant,
+			IGDBID:    g.IGDBID,
+			EbayURL:   "https://www.ebay.com/sch/i.html?_nkw=" + url.QueryEscape(g.Ebay.Query),
+			Info:      g.Info,
+			Shelf:     shelf(g.ID),
+			ShelfOnly: g.ShelfOnly,
 		}
 		if a, ok := anns[g.ID]; ok {
 			ann := a

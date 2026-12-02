@@ -62,6 +62,21 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Boxes people scanned that the catalog did not know: each code is looked
+      # up once (cmd/scans) and recorded in data/scanned.json, before the
+      # collector, so this same run prices the games it adds. It spends at most
+      # 120 of the day's calls, and a failure here never costs the run its
+      # prices.
+      - name: Look up scanned barcodes
+        if: steps.creds.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: go run ./cmd/scans -data ./data -catalog ./catalog -budget 120
+
       - name: Collect prices
         if: steps.creds.outputs.ready == 'true'
         env:

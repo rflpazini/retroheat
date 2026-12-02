@@ -1,4 +1,5 @@
 import { normalizeBarcode } from '@/lib/barcode'
+import { DEFAULT_REGION, isRegion, normalizeSerial, type Region } from '@/lib/region'
 import { parseDay } from '@/lib/day'
 import { parseMoney } from '@/lib/format'
 import { platformOf } from '@/lib/report'
@@ -29,6 +30,9 @@ export interface ImportRow {
   /** Which printing, and the barcode it was scanned from; only RetroHeat's own export carries them. */
   edition?: Edition | null
   barcode?: string | null
+  /** The copy's release and serial; only RetroHeat's own export carries them. */
+  region?: Region | null
+  serial?: string | null
   /** RetroHeat's own export names the game outright. */
   game_id?: string
   /** Why the row will not come in, when it will not. */
@@ -182,6 +186,10 @@ export function readRows(format: ImportFormat, records: string[][]): ImportRow[]
       if (EDITIONS.includes(edition as Edition)) row.edition = edition as Edition
       const barcode = normalizeBarcode(col(record, 'barcode') ?? '')
       if (barcode) row.barcode = barcode
+      const region = col(record, 'region')
+      if (isRegion(region)) row.region = region
+      const serial = normalizeSerial(col(record, 'serial') ?? '')
+      if (serial) row.serial = serial
       if (col(record, 'sold_on') || col(record, 'sold')) row.skip = 'Sold copy; it stays where it is'
       else if (!row.condition) row.skip = `Condition "${cond ?? ''}" is not loose, cib or new`
       return row
@@ -290,6 +298,10 @@ export function toCopies(matches: Match[]): NewCopy[] {
     const copy: NewCopy = { game_id: m.game.id, condition: m.row.condition, paid_cents: m.row.paid_cents, acquired_on: m.row.acquired_on, notes: m.row.notes }
     if (m.row.edition) copy.edition = m.row.edition
     if (m.row.barcode) copy.barcode = m.row.barcode
+    // The export writes every copy's region, its entry's included; only a
+    // region the entry is not says something about the copy.
+    if (m.row.region && m.row.region !== (isRegion(m.game.region) ? m.game.region : DEFAULT_REGION)) copy.region = m.row.region
+    if (m.row.serial) copy.serial = m.row.serial
     return [copy]
   })
 }

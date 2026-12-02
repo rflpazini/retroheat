@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bookmark, Disc3, HardDrive, Info, Library, Menu, Monitor, TrendingUp } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Bookmark, Disc3, HardDrive, Info, Library, Menu, Monitor, ScanBarcode, TrendingUp } from 'lucide-react'
 import { ConsoleIcon } from '@/components/ConsoleIcon'
 import { MenuBar } from '@/components/MenuBar'
 import { BootScreen } from '@/components/BootScreen'
@@ -14,10 +14,12 @@ import { AccountSharing } from '@/components/SharingDialog'
 import { AccountProvider, useAccount } from '@/lib/account'
 import { importFresh } from '@/lib/lazy'
 import { PLATFORMS, PLATFORM_LABELS, type Meta } from '@/lib/types'
+import { setRate, useCurrency } from '@/lib/currency'
 import { useJson } from '@/lib/data'
 import { relativeDay } from '@/lib/format'
 import { gamesOnDisk } from '@/lib/meta'
 import { cn } from '@/lib/utils'
+import { useWedge } from '@/lib/wedge'
 
 // The scanner and its reader load only when someone opens it; most visits never do.
 const ScanDialog = lazy(() => importFresh(() => import('@/components/ScanDialog')).then((m) => ({ default: m.ScanDialog })))
@@ -105,6 +107,12 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           </>
         )}
 
+        <p className="eyebrow px-1 pt-3 pb-1">C:\ Tools</p>
+        <NavLink to="/check" className={navLink} onClick={onNavigate}>
+          <ScanBarcode className="size-4 shrink-0" aria-hidden />
+          Price check
+        </NavLink>
+
         <p className="eyebrow px-1 pt-3 pb-1">C:\ Help</p>
         <NavLink to="/about" className={navLink} onClick={onNavigate}>
           <Info className="size-4 shrink-0" aria-hidden />
@@ -153,6 +161,7 @@ const titles: Record<string, string> = {
   '/about': 'Methodology',
   '/saved': 'Saved games',
   '/collection': 'My collection',
+  '/check': 'Price check',
 }
 
 /**
@@ -170,12 +179,23 @@ export function AppShell() {
 
 function Shell() {
   const { dark, toggle } = useTheme()
+  const currency = useCurrency()
+  const account = useAccount()
+  const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const toggleSearch = useCallback(() => setSearchOpen((v) => !v), [])
   useSpotlightShortcut(toggleSearch)
   const location = useLocation()
   const meta = useJson<Meta>('meta.json')
+  const fx = meta.status === 'ready' ? meta.data.fx : undefined
+  useEffect(() => setRate(fx), [fx])
+
+  // A barcode reader in keyboard mode, scanned anywhere on the site, opens
+  // the counter with that box on it. The counter and the camera scanner
+  // listen for themselves.
+  const scanAnywhere = useCallback((code: string) => navigate(`/check?code=${code}`), [navigate])
+  useWedge(scanAnywhere, !account.scanOpen && location.pathname !== '/check')
 
   const title =
     titles[location.pathname] ??
@@ -245,10 +265,15 @@ function Shell() {
           </div>
         </header>
 
-        <Ticker />
+        {/*
+          Every price is formatted in the currency in use when it renders; a
+          change of currency remounts what shows prices, which the data cache
+          makes free. The account state lives above and is not touched.
+        */}
+        <Ticker key={`ticker-${currency.shown}`} />
 
         {/* The margin and padding cancel out; they leave room inside the scrollport for the windows' shadows. */}
-        <main className="pane min-w-0 lg:-m-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:p-1">
+        <main key={currency.shown} className="pane min-w-0 lg:-m-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:p-1">
           <DataSourceNotice />
           <Outlet />
         </main>

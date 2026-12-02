@@ -19,6 +19,10 @@ const Collection = lazy(() =>
   importFresh(() => import('@/pages/Collection')).then((m) => ({ default: m.Collection })),
 )
 // A shelf someone shared by link: rare enough to load on demand as well.
+// The counter, for a barcode reader and a table at a fair.
+const PriceCheck = lazy(() =>
+  importFresh(() => import('@/pages/PriceCheck')).then((m) => ({ default: m.PriceCheck })),
+)
 const PublicShelf = lazy(() =>
   importFresh(() => import('@/pages/PublicShelf')).then((m) => ({ default: m.PublicShelf })),
 )
@@ -63,6 +67,14 @@ const router = createHashRouter([
         element: (
           <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
             <PublicShelf />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'check',
+        element: (
+          <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+            <PriceCheck />
           </Suspense>
         ),
       },

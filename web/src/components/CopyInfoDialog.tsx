@@ -5,6 +5,8 @@ import { useJson } from '@/lib/data'
 import { parseDay, today } from '@/lib/day'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
+import { dollarSign } from '@/lib/currency'
+import { DEFAULT_REGION, MAX_SERIAL, REGIONS, isRegion, normalizeSerial, regionFromSerial, type Region } from '@/lib/region'
 import { MAX_NOTES, MAX_PAID_CENTS, type CopyPatch } from '@/lib/shelf'
 import {
   CONDITIONS,
@@ -43,6 +45,8 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
 
   const [condition, setCondition] = useState<Condition>(copy?.condition ?? 'cib')
   const [edition, setEdition] = useState<Edition | null>(copy?.edition ?? null)
+  const [region, setRegion] = useState<Region | null>(copy?.region ?? null)
+  const [serial, setSerial] = useState(copy?.serial ?? '')
   const [paid, setPaid] = useState(money(copy?.paid_cents))
   const [acquired, setAcquired] = useState(copy?.acquired_on ?? '')
   const [notes, setNotes] = useState(copy?.notes ?? '')
@@ -69,6 +73,22 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
   const game = detail.status === 'ready' ? detail.data : null
   const title = game?.title ?? copy.game_id
   const editions = copy.edition !== undefined
+  // A store from before 0007 has no region or serial; neither is offered there.
+  const regions = copy.region !== undefined
+  const entryRegion: Region = isRegion(game?.region) ? game.region : DEFAULT_REGION
+  const otherRelease = region !== null && region !== entryRegion
+  // The fields ask for dollars whatever the page shows: the shelf stores dollars.
+  const dollar = dollarSign()
+
+  // A serial names its market; typed for a copy with no region yet, it
+  // answers the region too, unless it names the entry's own release.
+  function readSerial() {
+    const s = normalizeSerial(serial)
+    if (!s) return
+    setSerial(s)
+    const r = regionFromSerial(s)
+    if (r && region === null && r !== entryRegion) setRegion(r)
+  }
 
   function readMoney(text: string, what: string): number | null | false {
     if (!text.trim()) return null
@@ -104,6 +124,11 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
       setProblem(`Notes hold ${MAX_NOTES} characters; these are ${notes.length}.`)
       return
     }
+    const serialCode = serial.trim() ? normalizeSerial(serial) : null
+    if (serial.trim() && !serialCode) {
+      setProblem('Type the serial as the spine prints it, like SLUS-20946 or DOL-GM4J-JPN.')
+      return
+    }
     let soldCents: number | null = null
     let soldDay: string | null = null
     if (sold) {
@@ -124,6 +149,11 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
     }
     // A store from before 0006 has no edition column; the field is not offered there.
     if (editions) patch.edition = edition
+    if (regions) {
+      // Naming the entry's own region says nothing a missing one does not.
+      patch.region = region === entryRegion ? null : region
+      patch.serial = serialCode
+    }
     onClose()
     await account.updateCopy(copyId, patch)
   }
@@ -199,12 +229,61 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
               </div>
             )}
 
+            {regions && (
+              <div className="space-y-3">
+                <div>
+                  <span className="eyebrow mb-1.5 block">Region</span>
+                  {/* The release this copy is. The page's prices are the entry's release; another one is shown aside, not summed. */}
+                  <div className="flex flex-wrap" role="group" aria-label="Region">
+                    {[null, ...REGIONS.filter((r) => r !== entryRegion)].map((r) => (
+                      <button
+                        key={r ?? 'entry'}
+                        type="button"
+                        aria-pressed={region === r || (r === null && region === entryRegion)}
+                        className={toggle(region === r || (r === null && region === entryRegion))}
+                        onClick={() => setRegion(r)}
+                      >
+                        {r ?? entryRegion}
+                      </button>
+                    ))}
+                  </div>
+                  {otherRelease && (
+                    <p className="eyebrow mt-1.5">
+                      Prices here are for the {entryRegion} release, so this {region} copy shows one for reference and stays
+                      out of the shelf value.
+                    </p>
+                  )}
+                </div>
+                <label className="block">
+                  <span className="eyebrow mb-1.5 block">Serial</span>
+                  <input
+                    type="text"
+                    value={serial}
+                    maxLength={MAX_SERIAL + 4}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    onChange={(e) => {
+                      setSerial(e.target.value)
+                      setProblem(null)
+                    }}
+                    onBlur={readSerial}
+                    aria-label="Serial, as printed on the spine"
+                    placeholder="SLUS-20946"
+                    className={`${macField} tabular w-full uppercase`}
+                  />
+                  <span className="mt-1 block text-[0.65rem] text-[var(--muted-foreground)]">
+                    On the spine and the disc. It names the region, so typing it can fill the one above.
+                  </span>
+                </label>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4">
               <label className="block">
                 <span className="eyebrow mb-1.5 block">Paid</span>
                 <span className="flex items-center gap-1.5">
                   <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                    $
+                    {dollar}
                   </span>
                   <input
                     type="text"
@@ -273,7 +352,7 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
                     <span className="eyebrow mb-1.5 block">Sold for</span>
                     <span className="flex items-center gap-1.5">
                       <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                        $
+                        {dollar}
                       </span>
                       <input
                         type="text"

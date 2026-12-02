@@ -2,6 +2,9 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { ScanBarcode, Flashlight } from 'lucide-react'
 import { useAccount } from '@/lib/account'
 import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeHit, type BarcodeIndexFile } from '@/lib/barcode'
+import { DEFAULT_REGION, isRegion, regionFromBarcode } from '@/lib/region'
+import { dollarSign } from '@/lib/currency'
+import { useWedge } from '@/lib/wedge'
 import { useJson } from '@/lib/data'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
@@ -54,6 +57,7 @@ interface Added {
  */
 export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () => void; deps?: ScanDeps }) {
   const account = useAccount()
+  const { requestLookup } = account
   const catalog = useJson<CatalogFile>('catalog.json')
   // Until the collector has written barcodes, the file is missing; that is
   // an index with nothing in it, not a failure.
@@ -190,9 +194,16 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
       const hit = lookupBarcode(code, index, pairs ?? new Map())
       const game = hit ? byId.get(hit.id) : undefined
       setPhase(hit && game ? { kind: 'found', code, hit, game, paired: false } : { kind: 'unknown', code })
+      // An unknown box is queued for the scheduled lookup, so it scans by itself next time, for everyone.
+      if (!hit) void requestLookup(code)
       return true
     },
-    [index, indexFile, pairs, byId],
+    [index, indexFile, pairs, byId, requestLookup],
+  )
+  // A barcode reader in keyboard mode works while the camera is open too.
+  useWedge(
+    useCallback((code: string) => void resolve(code), [resolve]),
+    true,
   )
   // The loop reads through this, so new pairings or a late index do not
   // restart it and lose a read halfway through its confirmation.
@@ -288,10 +299,15 @@ export function ScanDialog({ onClose, deps = browserScanDeps }: { onClose: () =>
 
   async function add(step: Found, condition: Condition, paid: number | null) {
     const { game, hit, code } = step
+    // A Japanese box paired with an entry that prices another release is a
+    // copy of the Japanese one; only a JAN settles a region by itself.
+    const jan = regionFromBarcode(code)
+    const region = jan && jan !== (isRegion(game.region) ? game.region : DEFAULT_REGION) ? jan : null
     const row = await account.addCopy(game.id, condition, {
       paid_cents: paid,
       edition: hit.variant,
       barcode: code,
+      region,
       quiet: true,
     })
     if (!row) {
@@ -599,7 +615,7 @@ function Confirm({
               <span className="eyebrow mb-1 block">Paid</span>
               <span className="flex items-center gap-1.5">
                 <span className="text-sm text-[var(--muted-foreground)]" aria-hidden>
-                  $
+                  {dollarSign()}
                 </span>
                 <input
                   type="text"

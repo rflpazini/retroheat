@@ -9,6 +9,19 @@ only meaningful for titles collectors actually trade, so this is a curated list
 rather than every game ever pressed. Print variants that price differently — a
 PS2 black label against its Greatest Hits reprint — are separate entries.
 
+Some entries are marked `shelf_only`: games that are on the catalog so a
+shelf can hold, scan and value them, not because their market is worth
+watching. They are priced the same way, once a week instead of twice a day,
+and never rank on a trending board. Between two weekly prices a run carries
+the last one over without a call; that carried price is on schedule and is
+not marked stale.
+
+Games found by scanning a box the catalog did not know (`data/scanned.json`,
+written by `cmd/scans`) join as shelf-only entries priced by the barcode on
+that box: the listings attached to eBay's product for that code, which is a
+tighter match than any keyword search, with the product's name and platform
+as the wider search when the code alone finds too few listings.
+
 ## 2. Collecting listings
 
 Each game gets **one** eBay Browse API search per run. The query is the
@@ -222,11 +235,15 @@ games needed the wider search (`widened`).
 ## 8. Known limits
 
 - **Asking, not sold.** The single most important caveat. See the README.
-- US listings in USD only.
+- US listings in USD only. Reais are a conversion of those prices (section
+  10), not a Brazilian market price.
 - Thinly listed games are noisy; the four-listing gate helps but does not
   eliminate this.
 - Graded copies, promo and demo discs, regional imports and hardware are out of
-  scope.
+  scope for pricing. A shelf can record that a copy is another region's release
+  (a PAL box of an entry that prices NTSC-U); its entry's price is then shown
+  beside it for reference and left out of the shelf value, because it is
+  another market's number.
 - Annotations are hand-written by contributors and are editorial, not data.
 - The "on N shelves · wanted by N" line on a game page counts RetroHeat
   accounts, private shelves included, and is a demand signal from a small
@@ -311,3 +328,29 @@ commit with `git log --oneline -- data/history`, then
 collector once, and commit. To restore from Supabase:
 `go run ./cmd/mirror -pull`, then the same collector run and commit. Either
 commit only adds points, so it passes the guard without a trailer.
+
+## 10. Prices in reais
+
+The site can show every price in Brazilian reais. Nothing is priced in
+reais: the dollar medians above are multiplied at display time by the day's
+**PTAX selling rate**, the reference rate the Banco Central do Brasil
+publishes on business days and that banks and the Receita Federal use. The
+collector reads it once a run from the Banco Central's open data service
+(`internal/fx`) and writes it into `meta.json` with its date; on a weekend or
+a holiday that is the last business day's rate. When the service cannot be
+read, the run keeps the rate the site already has rather than dropping the
+conversion, and a run without any rate shows dollars only.
+
+What a copy cost, what it sold for and a saved game's target stay recorded
+in dollars, so a moving rate never rewrites a shelf. In reais those figures
+are converted at today's rate too, which is not the rate of the day they
+were paid.
+
+**Landed from the US.** With reais on, a shelf and a game page also show
+an estimate of what the same copy costs brought in from the US: the asking
+price times **1.95**. The factor stacks a typical single game's US shipping
+and forwarder, international freight, the 60% import duty and the ICMS
+charged on top of the duty. It is a rule of thumb for replacement cost, not
+a quote: a heavy box, a consolidated parcel or a different state's ICMS
+lands differently, and Brazilian marketplaces set their own prices.
+

@@ -15,6 +15,17 @@ export interface BarcodeIndexFile {
   codes: Record<string, { id: string; variant?: Edition }>
 }
 
+/**
+ * data/scanned.json, written by the scheduled lookup (cmd/scans): what each
+ * barcode someone scanned turned out to be. Matched and added codes are in
+ * barcodes.json already; the page reads this file only to say why a code
+ * stayed unknown.
+ */
+export interface ScannedFile {
+  as_of: string
+  codes: Record<string, { status: 'matched' | 'added' | 'unresolved'; game_id?: string; product?: string; reason?: string; checked: string }>
+}
+
 export interface BarcodeHit {
   id: string
   /** The printing the code belongs to, when the catalog knows it is not the first one. */

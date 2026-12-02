@@ -1,5 +1,6 @@
 import { StatusBar as Strip } from '@/components/retro-os/status-bar'
 import { useAccount } from '@/lib/account'
+import { useCurrency } from '@/lib/currency'
 import { useJson } from '@/lib/data'
 import { formatDate, relativeDay } from '@/lib/format'
 import { gamesOnDisk } from '@/lib/meta'
@@ -19,6 +20,8 @@ export function StatusBar() {
   const { error, offline } = useAccount()
   const online = useOnline()
   const applyUpdate = useUpdateReady()
+  const currency = useCurrency()
+  const rate = currency.shown === 'BRL' ? currency.rate : null
 
   return (
     <Strip
@@ -46,6 +49,12 @@ export function StatusBar() {
         <>
           Prices are the median <strong>asking price</strong> of active eBay listings, not what copies
           sold for.
+          {rate && (
+            <span title={rate.source}>
+              {' '}
+              In reais at US$1 = R$ {rate.usd_brl.toFixed(4).replace('.', ',')} (PTAX {formatDate(rate.date)}).
+            </span>
+          )}
           {offline && <span className="font-semibold"> Shelf as saved {relativeDay(offline.at)}, the network was away.</span>}
         </>
       )}

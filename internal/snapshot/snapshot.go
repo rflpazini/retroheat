@@ -14,6 +14,7 @@ import (
 
 	"github.com/rflpazini/retroheat/internal/catalog"
 	"github.com/rflpazini/retroheat/internal/classify"
+	"github.com/rflpazini/retroheat/internal/fx"
 	"github.com/rflpazini/retroheat/internal/trending"
 )
 
@@ -56,6 +57,9 @@ type LatestGame struct {
 	Sparks  Sparks          `json:"sparks"`
 	Stale   bool            `json:"stale"`
 	AsOf    string          `json:"as_of"`
+	// ShelfOnly says the game is priced weekly for the shelves that hold it
+	// and kept off the trending boards; AsOf is then the day of that price.
+	ShelfOnly bool `json:"shelf_only,omitempty"`
 }
 
 type Latest struct {
@@ -77,6 +81,9 @@ type Counts struct {
 	OK      int `json:"ok"`
 	Stale   int `json:"stale"`
 	Failed  int `json:"failed"`
+	// Weekly counts the shelf-only games whose price was carried because
+	// their week was not up; they cost no call and are not stale.
+	Weekly int `json:"weekly,omitempty"`
 	// PerPlatform is how many games each board holds, so a page that only
 	// needs the number does not have to download the board.
 	PerPlatform map[catalog.Platform]int `json:"per_platform,omitempty"`
@@ -92,6 +99,9 @@ type Meta struct {
 	Counts        Counts             `json:"counts"`
 	APICallsUsed  int                `json:"api_calls_used"`
 	Platforms     []catalog.Platform `json:"platforms"`
+	// FX is the dollar in reais the site converts with, when a rate has
+	// ever been read; a run that cannot read one keeps the last.
+	FX *fx.Rate `json:"fx,omitempty"`
 }
 
 // CatalogInfo is the part of a game's editorial info that a list or a search
@@ -116,6 +126,8 @@ type CatalogGame struct {
 	Variant  catalog.Variant  `json:"variant"`
 	IGDBID   int              `json:"igdb_id,omitempty"`
 	Info     *CatalogInfo     `json:"info,omitempty"`
+	// ShelfOnly lets search and the scanner say a game is priced weekly.
+	ShelfOnly bool `json:"shelf_only,omitempty"`
 }
 
 type Catalog struct {
@@ -189,6 +201,8 @@ type GameDetail struct {
 	// Shelf is how many people keep and want the game, from the accounts;
 	// absent when nobody has been counted or the count is below the floor.
 	Shelf *ShelfCount `json:"shelf,omitempty"`
+	// ShelfOnly says the page's price is weekly and the game has no rank.
+	ShelfOnly bool `json:"shelf_only,omitempty"`
 }
 
 // MinShelfCount is the fewest people a count is published from. Below it a
@@ -315,6 +329,23 @@ func WriteTrending(dataDir string, t Trending) error {
 
 func WriteMeta(dataDir string, m Meta) error {
 	return writeJSON(filepath.Join(dataDir, "meta.json"), m)
+}
+
+// ReadMeta reads meta.json back, for what a run carries over rather than
+// recomputes; an empty Meta when there is none yet.
+func ReadMeta(dataDir string) (Meta, error) {
+	var m Meta
+	data, err := os.ReadFile(filepath.Join(dataDir, "meta.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return m, fmt.Errorf("read meta: %w", err)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, fmt.Errorf("parse meta: %w", err)
+	}
+	return m, nil
 }
 
 func WriteGame(dataDir string, g GameDetail) error {
