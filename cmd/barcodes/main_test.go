@@ -60,8 +60,8 @@ func silentHillEbay() *fakeEbay {
 			}},
 		},
 		products: map[string]ebay.Product{
-			"a": {EPID: "5611", Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0083717200253"}},
-			"b": {EPID: "9190", Title: "Silent Hill 2 Greatest Hits (Sony PlayStation 2, 2002)", GTINs: []string{"0083717200505"}},
+			"a": {EPID: "5611", Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0000002000107"}},
+			"b": {EPID: "9190", Title: "Silent Hill 2 Greatest Hits (Sony PlayStation 2, 2002)", GTINs: []string{"0000002000114"}},
 		},
 	}
 }
@@ -73,7 +73,7 @@ func TestHarvestFindsTheGameAndTheReprintItExcludes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []catalog.Barcode{{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits}}
+	want := []catalog.Barcode{{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}}
 	if !reflect.DeepEqual(f.Codes, want) {
 		t.Errorf("codes = %+v, want %+v", f.Codes, want)
 	}
@@ -121,7 +121,7 @@ func TestHarvestReadsThroughAListingThatLostItsProduct(t *testing.T) {
 		}}},
 		products: map[string]ebay.Product{
 			"bare": {},
-			"full": {Title: "Okami (Sony PlayStation 2, 2006)", GTINs: []string{"0013388260591"}},
+			"full": {Title: "Okami (Sony PlayStation 2, 2006)", GTINs: []string{"0000002000046"}},
 		},
 	}
 	okami := catalog.Game{ID: "okami-ps2", Title: "Okami", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Ebay: catalog.EbayHints{Query: "Okami PS2"}}
@@ -129,7 +129,7 @@ func TestHarvestReadsThroughAListingThatLostItsProduct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(f.Codes, []catalog.Barcode{{Code: "013388260591"}}) || !reflect.DeepEqual(src.reads, []string{"bare", "full"}) {
+	if !reflect.DeepEqual(f.Codes, []catalog.Barcode{{Code: "000002000046"}}) || !reflect.DeepEqual(src.reads, []string{"bare", "full"}) {
 		t.Errorf("codes = %+v after reading %v; want Okami's code from the second listing", f.Codes, src.reads)
 	}
 }
@@ -143,8 +143,8 @@ func TestHarvestKeepsOnlyTheEntrysRegion(t *testing.T) {
 			{EPID: "1", Listings: 30, ItemIDs: []string{"jp"}}, {EPID: "2", Listings: 9, ItemIDs: []string{"us"}},
 		}}},
 		products: map[string]ebay.Product{
-			"jp": {Title: "Suikoden III (Sony PlayStation 2, 2002)", GTINs: []string{"4988601003995"}},
-			"us": {Title: "Suikoden III (PlayStation 2, 2002)", GTINs: []string{"0083717200529"}},
+			"jp": {Title: "Suikoden III (Sony PlayStation 2, 2002)", GTINs: []string{"4900000000047"}},
+			"us": {Title: "Suikoden III (PlayStation 2, 2002)", GTINs: []string{"0000002000121"}},
 		},
 	}
 	g := catalog.Game{ID: "suikoden-3-ps2", Title: "Suikoden III", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Ebay: catalog.EbayHints{Query: "Suikoden III PS2"}}
@@ -152,7 +152,7 @@ func TestHarvestKeepsOnlyTheEntrysRegion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(f.Codes, []catalog.Barcode{{Code: "083717200529"}}) {
+	if !reflect.DeepEqual(f.Codes, []catalog.Barcode{{Code: "000002000121"}}) {
 		t.Errorf("codes = %+v, want only the US code", f.Codes)
 	}
 	if len(f.Rejected) != 1 || !strings.Contains(f.Rejected[0], "NTSC-J box") {
@@ -163,12 +163,12 @@ func TestHarvestKeepsOnlyTheEntrysRegion(t *testing.T) {
 func TestRegionOfCode(t *testing.T) {
 	t.Parallel()
 	for code, want := range map[string]catalog.Region{
-		"0083717200253": catalog.RegionNTSCU,
-		"1234567890128": catalog.RegionNTSCU,
-		"4988601003995": catalog.RegionNTSCJ,
-		"4542084000355": catalog.RegionNTSCJ,
-		"4005209035361": catalog.RegionPAL,
-		"5030917012345": catalog.RegionPAL,
+		"0000002000107": catalog.RegionNTSCU,
+		"1000000000016": catalog.RegionNTSCU,
+		"4900000000047": catalog.RegionNTSCJ,
+		"4500000000018": catalog.RegionNTSCJ,
+		"2000002000013": catalog.RegionPAL,
+		"2000002009016": catalog.RegionPAL,
 	} {
 		if got := regionOfCode(code); got != want {
 			t.Errorf("regionOfCode(%s) = %s, want %s", code, got, want)
@@ -179,16 +179,16 @@ func TestRegionOfCode(t *testing.T) {
 func TestPrintedCode(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string][2]string{
-		"0083717200253":  {"0083717200253", "083717200253"},
-		"00083717200253": {"0083717200253", "083717200253"},
-		"4988601003995":  {"4988601003995", "4988601003995"},
+		"0000002000107":  {"0000002000107", "000002000107"},
+		"00000002000107": {"0000002000107", "000002000107"},
+		"4900000000047":  {"4900000000047", "4900000000047"},
 	} {
 		key, printed, ok := printedCode(in)
 		if !ok || key != want[0] || printed != want[1] {
 			t.Errorf("printedCode(%s) = %s, %s, %v; want %v", in, key, printed, ok, want)
 		}
 	}
-	if _, _, ok := printedCode("0083717200254"); ok {
+	if _, _, ok := printedCode("0000002000108"); ok {
 		t.Error("printedCode accepted a bad check digit")
 	}
 }
@@ -197,21 +197,21 @@ func TestAssignGivesAContestedCodeToTheEditionItBelongsTo(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
 		{ID: "a-ps2"}, {ID: "a-greatest-hits-ps2"}, {ID: "b-ps2"}, {ID: "c-ps2"},
-		{ID: "d-ps2", Barcodes: []catalog.Barcode{{Code: "711719501527"}}},
+		{ID: "d-ps2", Barcodes: []catalog.Barcode{{Code: "000002000145"}}},
 	}
 	harvested := map[string]found{
 		// The base game finds the reprint's code as a reprint; the reprint's
 		// own entry finds it as its own edition.
-		"a-ps2":               {Codes: []catalog.Barcode{{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits}}},
-		"a-greatest-hits-ps2": {Codes: []catalog.Barcode{{Code: "083717200505"}}},
+		"a-ps2":               {Codes: []catalog.Barcode{{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}}},
+		"a-greatest-hits-ps2": {Codes: []catalog.Barcode{{Code: "000002000114"}}},
 		// Two entries both claim a code as their own: nobody gets it.
-		"b-ps2": {Codes: []catalog.Barcode{{Code: "4988601003995"}}},
-		"c-ps2": {Codes: []catalog.Barcode{{Code: "4988601003995"}, {Code: "711719501527"}}},
+		"b-ps2": {Codes: []catalog.Barcode{{Code: "4900000000047"}}},
+		"c-ps2": {Codes: []catalog.Barcode{{Code: "4900000000047"}, {Code: "000002000145"}}},
 	}
 	got, conflicts := assign(games, harvested)
 	want := map[string][]catalog.Barcode{
-		"a-ps2":               {{Code: "083717200253"}},
-		"a-greatest-hits-ps2": {{Code: "083717200505"}},
+		"a-ps2":               {{Code: "000002000107"}},
+		"a-greatest-hits-ps2": {{Code: "000002000114"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("assign = %+v, want %+v", got, want)
@@ -235,7 +235,7 @@ games:
     title: "God Hand"
     ebay: {query: "God Hand PS2"}
     barcodes:
-      - {code: "711719501527"}
+      - {code: "000002000145"}
 `
 
 func catalogDir(t *testing.T) string {
@@ -255,8 +255,8 @@ func TestWriteBarcodesEditsOnlyTheBarcodesBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = writeBarcodes(dir, games, map[string][]catalog.Barcode{
-		"silent-hill-2-ps2": {{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits}},
-		"god-hand-ps2":      {{Code: "013388250011"}},
+		"silent-hill-2-ps2": {{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}},
+		"god-hand-ps2":      {{Code: "000002000039"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -271,15 +271,15 @@ games:
       query: "Silent Hill 2 PS2"
       negative: ["greatest hits"]
     barcodes:
-      - {code: "083717200253"}
-      - {code: "083717200505", variant: greatest-hits}
+      - {code: "000002000107"}
+      - {code: "000002000114", variant: greatest-hits}
 
   # A comment between entries stays where it is.
   - id: god-hand-ps2
     title: "God Hand"
     ebay: {query: "God Hand PS2"}
     barcodes:
-      - {code: "013388250011"}
+      - {code: "000002000039"}
 `
 	if string(raw) != want {
 		t.Errorf("ps2.yaml =\n%s\nwant\n%s", raw, want)
@@ -295,7 +295,7 @@ func TestWriteBarcodesLeavesTheCatalogAloneWhenItWouldNotValidate(t *testing.T) 
 	}
 	// God Hand already lists this code, so giving it to Silent Hill 2 too
 	// would make one box two games.
-	err = writeBarcodes(dir, games, map[string][]catalog.Barcode{"silent-hill-2-ps2": {{Code: "711719501527"}}})
+	err = writeBarcodes(dir, games, map[string][]catalog.Barcode{"silent-hill-2-ps2": {{Code: "000002000145"}}})
 	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
 		t.Fatalf("err = %v, want the edit refused", err)
 	}
@@ -308,32 +308,32 @@ func TestReviewTrustsEbayOrAgreement(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
 		{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2},
-		{ID: "god-hand-ps2", Title: "God Hand", Platform: catalog.PS2, Barcodes: []catalog.Barcode{{Code: "711719501527"}}},
+		{ID: "god-hand-ps2", Title: "God Hand", Platform: catalog.PS2, Barcodes: []catalog.Barcode{{Code: "000002000145"}}},
 		{ID: "okami-ps2", Title: "Okami", Platform: catalog.PS2},
 	}
 	reports := []mirror.BarcodeReport{
 		// eBay's listings for the code are Silent Hill 2.
-		{Code: "0083717200253", GameID: "silent-hill-2-ps2", UserID: "u1"},
+		{Code: "0000002000107", GameID: "silent-hill-2-ps2", UserID: "u1"},
 		// A Brazilian box eBay US has never seen, paired twice and once.
-		{Code: "7891234567895", GameID: "okami-ps2", UserID: "u1"},
-		{Code: "7891234567895", GameID: "okami-ps2", UserID: "u2"},
-		{Code: "7899876543215", GameID: "okami-ps2", UserID: "u3"},
+		{Code: "7890000000017", GameID: "okami-ps2", UserID: "u1"},
+		{Code: "7890000000017", GameID: "okami-ps2", UserID: "u2"},
+		{Code: "7890000000024", GameID: "okami-ps2", UserID: "u3"},
 		// Already in the catalog, and someone disagrees with it.
-		{Code: "711719501527", GameID: "okami-ps2", UserID: "u4"},
+		{Code: "000002000145", GameID: "okami-ps2", UserID: "u4"},
 		// Mostly some other game on eBay.
-		{Code: "0083717200505", GameID: "okami-ps2", UserID: "u5"},
+		{Code: "0000002000114", GameID: "okami-ps2", UserID: "u5"},
 	}
 	src := &fakeEbay{byCode: map[string][2]int{
-		"0083717200253": {9, 10},
-		"0083717200505": {0, 8},
+		"0000002000107": {9, 10},
+		"0000002000114": {0, 8},
 	}}
 	got, notes, err := review(context.Background(), src, games, reports, budget.New(0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]catalog.Barcode{
-		"silent-hill-2-ps2": {{Code: "083717200253"}},
-		"okami-ps2":         {{Code: "7891234567895"}},
+		"silent-hill-2-ps2": {{Code: "000002000107"}},
+		"okami-ps2":         {{Code: "7890000000017"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("accepted = %+v, want %+v", got, want)
@@ -350,7 +350,7 @@ func TestSelectGamesSkipsEntriesWithCodesUnlessForced(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
 		{ID: "a-ps2", Platform: catalog.PS2},
-		{ID: "b-ps2", Platform: catalog.PS2, Barcodes: []catalog.Barcode{{Code: "711719501527"}}},
+		{ID: "b-ps2", Platform: catalog.PS2, Barcodes: []catalog.Barcode{{Code: "000002000145"}}},
 		{ID: "c-n64", Platform: catalog.N64},
 	}
 	got, _ := selectGames(games, "ps2", "", false)
@@ -368,16 +368,16 @@ func TestSelectGamesSkipsEntriesWithCodesUnlessForced(t *testing.T) {
 func TestUsableForTurnsDownFillerAndOtherRegions(t *testing.T) {
 	t.Parallel()
 	us := catalog.Game{ID: "mega-man-iii-gb", Region: catalog.RegionNTSCU}
-	if _, ok := usableFor(us, "0911448911448"); ok {
+	if _, ok := usableFor(us, "0000005000005"); ok {
 		t.Error("a code that is one half printed twice was accepted")
 	}
-	if _, ok := usableFor(us, "4988601003995"); ok {
+	if _, ok := usableFor(us, "4900000000047"); ok {
 		t.Error("a Japanese code was accepted for a US entry")
 	}
-	if _, ok := usableFor(catalog.Game{Region: catalog.RegionNTSCJ}, "4988601003995"); !ok {
+	if _, ok := usableFor(catalog.Game{Region: catalog.RegionNTSCJ}, "4900000000047"); !ok {
 		t.Error("a Japanese code was turned down for a Japanese entry")
 	}
-	if _, ok := usableFor(us, "0083717200253"); !ok {
+	if _, ok := usableFor(us, "0000002000107"); !ok {
 		t.Error("a US code was turned down for a US entry")
 	}
 }
@@ -388,21 +388,21 @@ func TestRejudgeDropsCodesNoProductStillVouchesFor(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
 		{ID: "advance-wars-gba", Title: "Advance Wars", Platform: catalog.GBA, Region: catalog.RegionNTSCU,
-			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "045496731007"}, {Code: "785138321394"}}},
+			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "000002000053"}, {Code: "000002000169"}}},
 		{ID: "mega-man-iii-gb", Title: "Mega Man III", Platform: catalog.GB, Region: catalog.RegionNTSCU,
-			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "911448911448"}}},
+			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "000005000005"}}},
 		// Paired by hand: no remembered product carries it, so it stays.
 		{ID: "okami-ps2", Title: "Okami", Platform: catalog.PS2, Region: catalog.RegionNTSCU,
-			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "013388260591"}}},
+			Ebay: catalog.EbayHints{Query: "x"}, Barcodes: []catalog.Barcode{{Code: "000002000046"}}},
 	}
 	products := map[string]ebay.Product{
-		"1": {Title: "Advance Wars (Nintendo Game Boy Advance, 2001)", GTINs: []string{"0045496731007"}},
-		"2": {Title: "Star Wars-Flight of the Falcon - Nintendo Game Boy Advance", GTINs: []string{"0785138321394"}},
-		"3": {Title: "Mega Man III (Nintendo Game Boy, 1992)", GTINs: []string{"0911448911448"}},
+		"1": {Title: "Advance Wars (Nintendo Game Boy Advance, 2001)", GTINs: []string{"0000002000053"}},
+		"2": {Title: "Star Wars-Flight of the Falcon - Nintendo Game Boy Advance", GTINs: []string{"0000002000169"}},
+		"3": {Title: "Mega Man III (Nintendo Game Boy, 1992)", GTINs: []string{"0000005000005"}},
 	}
 	got, dropped := rejudge(games, products)
 	want := map[string][]catalog.Barcode{
-		"advance-wars-gba": {{Code: "045496731007"}},
+		"advance-wars-gba": {{Code: "000002000053"}},
 		"mega-man-iii-gb":  nil,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -435,16 +435,16 @@ func TestWriteBarcodesRemovesAnEmptiedBlock(t *testing.T) {
 func TestAssignNeverTakesACodeAway(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
-		{ID: "a-ps2", Barcodes: []catalog.Barcode{{Code: "083717200253"}}},
+		{ID: "a-ps2", Barcodes: []catalog.Barcode{{Code: "000002000107"}}},
 		{ID: "b-ps2"},
 	}
 	harvested := map[string]found{
-		"a-ps2": {Codes: []catalog.Barcode{{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits}}},
-		"b-ps2": {Codes: []catalog.Barcode{{Code: "083717200253"}}},
+		"a-ps2": {Codes: []catalog.Barcode{{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}}},
+		"b-ps2": {Codes: []catalog.Barcode{{Code: "000002000107"}}},
 	}
 	got, conflicts := assign(games, harvested)
 	want := map[string][]catalog.Barcode{
-		"a-ps2": {{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits}},
+		"a-ps2": {{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("assign = %+v, want %+v", got, want)
@@ -453,7 +453,7 @@ func TestAssignNeverTakesACodeAway(t *testing.T) {
 		t.Errorf("conflicts = %v", conflicts)
 	}
 	// Finding again what an entry already lists is no conflict.
-	if _, conflicts := assign(games, map[string]found{"a-ps2": {Codes: []catalog.Barcode{{Code: "083717200253"}}}}); len(conflicts) != 0 {
+	if _, conflicts := assign(games, map[string]found{"a-ps2": {Codes: []catalog.Barcode{{Code: "000002000107"}}}}); len(conflicts) != 0 {
 		t.Errorf("conflicts = %v, want none", conflicts)
 	}
 }
@@ -463,13 +463,13 @@ func TestPruneCacheHoldsRememberedAnswersToTodaysRules(t *testing.T) {
 	t.Parallel()
 	g := catalog.Game{ID: "mega-man-iii-gb", Title: "Mega Man III", Platform: catalog.GB, Region: catalog.RegionNTSCU, Ebay: catalog.EbayHints{Query: "q"}}
 	c := cacheFile{
-		Games: map[string]found{"mega-man-iii-gb": {Query: "q", Codes: []catalog.Barcode{{Code: "911448911448"}, {Code: "013388110100"}}}},
+		Games: map[string]found{"mega-man-iii-gb": {Query: "q", Codes: []catalog.Barcode{{Code: "000005000005"}, {Code: "000002000022"}}}},
 		Products: map[string]ebay.Product{
-			"1": {Title: "Mega Man III (Nintendo Game Boy, 1992)", GTINs: []string{"0911448911448"}},
+			"1": {Title: "Mega Man III (Nintendo Game Boy, 1992)", GTINs: []string{"0000005000005"}},
 		},
 	}
 	pruneCache(c, []catalog.Game{g})
-	if got := c.Games["mega-man-iii-gb"].Codes; !reflect.DeepEqual(got, []catalog.Barcode{{Code: "013388110100"}}) {
+	if got := c.Games["mega-man-iii-gb"].Codes; !reflect.DeepEqual(got, []catalog.Barcode{{Code: "000002000022"}}) {
 		t.Errorf("cached codes = %+v, want the filler gone and the code no product carries kept", got)
 	}
 }
@@ -519,22 +519,22 @@ func TestReviewKeepsWhatItConfirmedWhenEbayStops(t *testing.T) {
 		{ID: "okami-ps2", Title: "Okami", Platform: catalog.PS2},
 	}
 	reports := []mirror.BarcodeReport{
-		{Code: "0013388260591", GameID: "okami-ps2", UserID: "u1"},
-		{Code: "0083717200253", GameID: "silent-hill-2-ps2", UserID: "u1"},
-		{Code: "0083717200529", GameID: "silent-hill-3-ps2", UserID: "u1"},
+		{Code: "0000002000046", GameID: "okami-ps2", UserID: "u1"},
+		{Code: "0000002000107", GameID: "silent-hill-2-ps2", UserID: "u1"},
+		{Code: "0000002000121", GameID: "silent-hill-3-ps2", UserID: "u1"},
 	}
 	src := &flakyEbay{
-		fakeEbay: fakeEbay{byCode: map[string][2]int{"0083717200253": {5, 5}}},
+		fakeEbay: fakeEbay{byCode: map[string][2]int{"0000002000107": {5, 5}}},
 		fail: map[string]error{
-			"0013388260591": errors.New("unexpected status 503 Service Unavailable"),
-			"0083717200529": provider.ErrRateLimited,
+			"0000002000046": errors.New("unexpected status 503 Service Unavailable"),
+			"0000002000121": provider.ErrRateLimited,
 		},
 	}
 	got, notes, err := review(context.Background(), src, games, reports, budget.New(0))
 	if !errors.Is(err, provider.ErrRateLimited) {
 		t.Fatalf("err = %v, want the rate limit reported", err)
 	}
-	if !reflect.DeepEqual(got, map[string][]catalog.Barcode{"silent-hill-2-ps2": {{Code: "083717200253"}}}) {
+	if !reflect.DeepEqual(got, map[string][]catalog.Barcode{"silent-hill-2-ps2": {{Code: "000002000107"}}}) {
 		t.Errorf("accepted = %+v, want Silent Hill 2 kept", got)
 	}
 	if len(notes) != 1 || !strings.Contains(notes[0], "did not answer") {

@@ -1,0 +1,300 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rflpazini/retroheat/internal/scanned"
+)
+
+// aCode is any run of digits as long as a barcode.
+var aCode = regexp.MustCompile(`\d{12,14}`)
+
+// noCodes fails when output names a barcode: the job runs in Actions, whose
+// logs anyone can read, and barcodes live only in the database.
+func noCodes(t *testing.T, outputs ...string) {
+	t.Helper()
+	for _, out := range outputs {
+		if c := aCode.FindString(out); c != "" {
+			t.Errorf("output names a code (%s):\n%s", c, out)
+		}
+	}
+}
+
+const scansCatalog = `platform: ps2
+games:
+  - id: silent-hill-2-ps2
+    title: "Silent Hill 2"
+    ebay: {query: "Silent Hill 2 PS2"}
+    barcodes: [{code: "000002000107"}]
+`
+
+func scansDirs(t *testing.T) (dataDir, catalogDir string) {
+	t.Helper()
+	dataDir, catalogDir = t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(catalogDir, "ps2.yaml"), []byte(scansCatalog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dataDir, catalogDir
+}
+
+// noCredentials leaves the job without eBay or the queue.
+func noCredentials(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_BASE_URL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestRunWithNothingQueuedCallsNothing(t *testing.T) {
+	noCredentials(t)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir, "-codes", "000002000107"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "nothing to look up") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, scanned.FileName)); !os.IsNotExist(err) {
+		t.Error("an empty run wrote the store")
+	}
+}
+
+// world is the queue, the library's tables and eBay behind one server. The
+// codes are made up (20…, shops' own numbering): the library knows …015 as a
+// game the catalog lacks; eBay places …060 on a product and knows nothing of
+// the rest.
+type world struct {
+	mu       sync.Mutex
+	searched []string
+	games    []map[string]any
+	codes    []map[string]any
+	lookups  int
+	broken   bool
+	refuse   bool // writes fail, quoting a code
+}
+
+func (wd *world) serve(t *testing.T, queue string) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/rest/v1/barcode_requests", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") != "0" || queue == "" {
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		fmt.Fprint(w, queue)
+	})
+	mux.HandleFunc("/rest/v1/library_codes", func(w http.ResponseWriter, r *http.Request) {
+		wd.mu.Lock()
+		defer wd.mu.Unlock()
+		if wd.broken {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"message":"timeout reading code 2000000000015"}`)
+			return
+		}
+		if r.Method == http.MethodPost {
+			var rows []map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&rows)
+			wd.codes = append(wd.codes, rows...)
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		wd.lookups++
+		if r.URL.Query().Get("offset") == "0" && strings.Contains(r.URL.Query().Get("code"), "2000000000015") {
+			fmt.Fprint(w, `[{"code":"2000000000015","game_id":"test-library-game-ps2","region":"NTSC-U","serial":null,"variant":null,"source":"redump","updated_at":"2026-12-01T00:00:00Z"}]`)
+			return
+		}
+		fmt.Fprint(w, `[]`)
+	})
+	mux.HandleFunc("/rest/v1/library_games", func(w http.ResponseWriter, r *http.Request) {
+		wd.mu.Lock()
+		defer wd.mu.Unlock()
+		if wd.refuse {
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"message":"conflict on 2000000000060"}`)
+			return
+		}
+		var rows []map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&rows)
+		wd.games = append(wd.games, rows...)
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("/identity/v1/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"access_token":"t","expires_in":7200}`)
+	})
+	mux.HandleFunc("/buy/browse/v1/item_summary/search", func(w http.ResponseWriter, r *http.Request) {
+		wd.mu.Lock()
+		gtin := r.URL.Query().Get("gtin")
+		wd.searched = append(wd.searched, gtin)
+		wd.mu.Unlock()
+		if gtin == "2000000000060" {
+			fmt.Fprint(w, `{"total":1,"itemSummaries":[{"itemId":"v1|1|0","title":"Okage Shadow King PS2","epid":"77"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"total":0,"itemSummaries":[]}`)
+	})
+	mux.HandleFunc("/buy/browse/v1/item/", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"epid":"77","product":{"title":"Okage: Shadow King (Sony PlayStation 2, 2001)","gtins":["2000000000060"]}}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	t.Setenv("SUPABASE_URL", srv.URL)
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "key")
+	t.Setenv("EBAY_CLIENT_ID", "id")
+	t.Setenv("EBAY_CLIENT_SECRET", "secret")
+	t.Setenv("EBAY_BASE_URL", srv.URL)
+}
+
+// A code the library knows costs no eBay call and is not written to
+// scanned.json, which the site publishes; what eBay places goes to the
+// database as well as to scanned.json. Nothing printed names a code.
+func TestRunAsksTheDatabaseFirstAndRecordsEBaysAnswersThere(t *testing.T) {
+	wd := &world{}
+	wd.serve(t, `[{"code":"2000000000015","created_at":"2026-12-03T10:00:00Z"},{"code":"2000000000060","created_at":"2026-12-03T10:01:00Z"},{"code":"2000000000077","created_at":"2026-12-03T10:02:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if strings.Join(wd.searched, ",") != "2000000000060,2000000000077" {
+		t.Errorf("eBay was asked about %v", wd.searched)
+	}
+	store, err := scanned.Read(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.Codes["2000000000015"]; ok {
+		t.Error("a code the library knows was written to scanned.json")
+	}
+	if store.Codes["2000000000060"].Status != scanned.Added || store.Codes["2000000000077"].Status != scanned.Unresolved {
+		t.Errorf("store = %+v", store.Codes)
+	}
+	if len(wd.games) != 1 || wd.games[0]["id"] != "okage-shadow-king-ps2" || wd.games[0]["platform"] != "ps2" || wd.games[0]["in_catalog"] != true {
+		t.Errorf("games written = %v", wd.games)
+	}
+	if len(wd.codes) != 1 || wd.codes[0]["code"] != "2000000000060" || wd.codes[0]["game_id"] != "okage-shadow-king-ps2" || wd.codes[0]["source"] != "scan" {
+		t.Errorf("codes written = %v", wd.codes)
+	}
+	if !strings.Contains(stdout.String(), "looked up 3 (1 in the library, no call): 0 matched, 2 added, 1 unresolved; 0 still queued") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// Without the library's answer, eBay is not asked: it could spend calls on
+// codes the library knows, and the answers could not be stored anyway.
+func TestRunStopsWhenTheDatabaseCannotBeRead(t *testing.T) {
+	wd := &world{broken: true}
+	wd.serve(t, `[{"code":"2000000000015","created_at":"2026-12-03T10:00:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, stderr.String())
+	}
+	if len(wd.searched) != 0 {
+		t.Errorf("eBay was asked about %v", wd.searched)
+	}
+	if !strings.Contains(stderr.String(), "500") {
+		t.Errorf("stderr = %s", stderr.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// What eBay taught is kept in scanned.json even when the database refuses
+// it, and the failure is told without the code.
+func TestRunKeepsEBaysAnswerWhenTheDatabaseRefusesIt(t *testing.T) {
+	wd := &world{refuse: true}
+	wd.serve(t, `[{"code":"2000000000060","created_at":"2026-12-03T10:01:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, stderr.String())
+	}
+	if store, _ := scanned.Read(dataDir); store.Codes["2000000000060"].Status != scanned.Added {
+		t.Errorf("eBay's answer was lost: %+v", store.Codes)
+	}
+	if !strings.Contains(stderr.String(), "games not stored") || !strings.Contains(stderr.String(), "409") {
+		t.Errorf("stderr = %s", stderr.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+func TestRunReadsTheQueueAndAsksEBayOnlyAboutTheRest(t *testing.T) {
+	(&world{}).serve(t, `[{"code":"2000000000077","created_at":"2026-12-03T10:00:00Z"},{"code":"2000000000084","created_at":"2026-12-03T10:01:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	store, _ := scanned.Read(dataDir)
+	if store.Codes["2000000000077"].Status != scanned.Unresolved || store.Codes["2000000000084"].Status != scanned.Unresolved {
+		t.Errorf("store = %+v", store.Codes)
+	}
+	if !strings.Contains(stdout.String(), "looked up 2: 0 matched, 0 added, 2 unresolved; 0 still queued") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+func TestRunDryRunWritesNothing(t *testing.T) {
+	wd := &world{}
+	wd.serve(t, "")
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir, "-no-queue", "-dry-run", "-codes", "2000000000060,2000000000077"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, scanned.FileName)); !os.IsNotExist(err) {
+		t.Error("a dry run wrote the store")
+	}
+	if len(wd.games)+len(wd.codes) != 0 {
+		t.Error("a dry run wrote to the database")
+	}
+}
+
+func TestRunRefusesWhatItCannotRead(t *testing.T) {
+	noCredentials(t)
+	dataDir, catalogDir := scansDirs(t)
+	brokenData, brokenCatalog := t.TempDir(), t.TempDir()
+	for path, content := range map[string]string{
+		filepath.Join(brokenData, scanned.FileName): "{",
+		filepath.Join(brokenCatalog, "ps2.yaml"):    "platform: ps2\ngames:\n  - id: Bad\n",
+		filepath.Join(dataDir, "list.csv"):          "barcode\n2000000000077\n",
+		filepath.Join(dataDir, "broken.csv"):        "\"unterminated\n",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"unknown flag", []string{"-nope"}, 2},
+		{"budget too small", []string{"-budget", "1"}, 2},
+		{"broken catalog", []string{"-catalog", brokenCatalog}, 2},
+		{"broken store", []string{"-data", brokenData, "-catalog", catalogDir}, 2},
+		{"missing codes file", []string{"-data", dataDir, "-catalog", catalogDir, "-codes-file", filepath.Join(dataDir, "absent.csv")}, 2},
+		{"broken codes file", []string{"-data", dataDir, "-catalog", catalogDir, "-codes-file", filepath.Join(dataDir, "broken.csv")}, 2},
+		{"codes file without eBay", []string{"-data", dataDir, "-catalog", catalogDir, "-codes-file", filepath.Join(dataDir, "list.csv")}, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(c.args, &stdout, &stderr); got != c.want {
+				t.Errorf("exit %d, want %d: %s", got, c.want, stderr.String())
+			}
+		})
+	}
+}

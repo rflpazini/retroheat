@@ -24,6 +24,7 @@ const (
 	GameCube  Platform = "gamecube"
 	PSP       Platform = "psp"
 	Vita      Platform = "vita"
+	SNES      Platform = "snes"
 	N64       Platform = "n64"
 	Dreamcast Platform = "dreamcast"
 	GB        Platform = "gb"
@@ -31,7 +32,7 @@ const (
 	GBA       Platform = "gba"
 )
 
-var Platforms = []Platform{PS2, PS3, GameCube, PSP, Vita, N64, Dreamcast, GB, GBC, GBA}
+var Platforms = []Platform{PS2, PS3, GameCube, PSP, Vita, SNES, N64, Dreamcast, GB, GBC, GBA}
 
 var platformLabels = map[Platform]string{
 	PS2:       "PlayStation 2",
@@ -39,6 +40,7 @@ var platformLabels = map[Platform]string{
 	GameCube:  "GameCube",
 	PSP:       "PSP",
 	Vita:      "PS Vita",
+	SNES:      "Super Nintendo",
 	N64:       "Nintendo 64",
 	Dreamcast: "Dreamcast",
 	GB:        "Game Boy",
@@ -47,10 +49,11 @@ var platformLabels = map[Platform]string{
 }
 
 // Boxed reports whether the platform sold games as a cartridge in a cardboard
-// box: Nintendo 64 and the three Game Boy lines. The box is the fragile,
-// valuable part of a complete copy, so a "cartridge with manual" is not
-// complete the way a disc with its manual in the original case is.
-func (p Platform) Boxed() bool { return p == N64 || p == GB || p == GBC || p == GBA }
+// box: the Super Nintendo, the Nintendo 64 and the three Game Boy lines. The
+// box is the fragile, valuable part of a complete copy, so a "cartridge with
+// manual" is not complete the way a disc with its manual in the original case
+// is.
+func (p Platform) Boxed() bool { return p == SNES || p == N64 || p == GB || p == GBC || p == GBA }
 
 // Carded reports whether the platform sold games as a small card in a plastic
 // case. Like a cartridge, a card listed with no word about its case or

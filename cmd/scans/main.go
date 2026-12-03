@@ -19,32 +19,38 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/provider/ebay"
 	"github.com/rflpazini/retroheat/internal/scanned"
 )
 
-func main() { os.Exit(run()) }
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-func run() int {
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("scans", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	var (
-		dataDir    = flag.String("data", "./data", "directory holding scanned.json and the collector output")
-		catalogDir = flag.String("catalog", "./catalog", "directory holding the curated catalog")
-		codesFlag  = flag.String("codes", "", "comma-separated barcodes to look up, besides the queue")
-		codesFile  = flag.String("codes-file", "", "a file of barcodes: Price check's CSV (its barcode column) or one code per line")
-		budgetN    = flag.Int("budget", 120, "most Browse calls to spend; each code costs up to 2")
-		retryDays  = flag.Int("retry-days", 30, "days before an unresolved code is asked about again")
-		noQueue    = flag.Bool("no-queue", false, "skip the Supabase queue even when its credentials are set")
-		dryRun     = flag.Bool("dry-run", false, "look the codes up and report, but do not write scanned.json")
+		dataDir    = fs.String("data", "./data", "directory holding scanned.json and the collector output")
+		catalogDir = fs.String("catalog", "./catalog", "directory holding the curated catalog")
+		codesFlag  = fs.String("codes", "", "comma-separated barcodes to look up, besides the queue")
+		codesFile  = fs.String("codes-file", "", "a file of barcodes: Price check's CSV (its barcode column) or one code per line")
+		budgetN    = fs.Int("budget", 120, "most Browse calls to spend; each code costs up to 2")
+		retryDays  = fs.Int("retry-days", 30, "days before an unresolved code is asked about again")
+		noQueue    = fs.Bool("no-queue", false, "skip the Supabase queue even when its credentials are set")
+		dryRun     = fs.Bool("dry-run", false, "look the codes up and report, but do not write scanned.json")
 	)
-	flag.Parse()
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 	if *budgetN < callsPerCode || *retryDays < 1 {
-		fmt.Fprintf(os.Stderr, "scans: -budget must be at least %d and -retry-days at least 1\n", callsPerCode)
+		fmt.Fprintf(stderr, "scans: -budget must be at least %d and -retry-days at least 1\n", callsPerCode)
 		return 2
 	}
 
@@ -56,21 +62,27 @@ func run() int {
 		err = catalog.Validate(games)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "scans: catalog:", err)
+		fmt.Fprintln(stderr, "scans: catalog:", err)
 		return 2
 	}
 	store, err := scanned.Read(*dataDir)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "scans:", err)
+		fmt.Fprintln(stderr, "scans:", err)
 		return 2
 	}
 
+	// The library's tables answer first and keep eBay's answers; the queue
+	// is read from the same database. Both need the service role.
+	var db *mirror.Supabase
+	if url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); url != "" && key != "" {
+		db = mirror.NewSupabase(url, key)
+	}
 	var asked []string
-	if url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); url != "" && key != "" && !*noQueue {
-		reqs, err := mirror.NewSupabase(url, key).BarcodeRequests(ctx)
+	if db != nil && !*noQueue {
+		reqs, err := db.BarcodeRequests(ctx)
 		if err != nil {
 			// The queue is one source; codes passed by hand still go ahead.
-			fmt.Fprintln(os.Stderr, "scans: lookup queue not read:", err)
+			fmt.Fprintln(stderr, "scans: lookup queue not read:", library.Redact(err.Error()))
 		}
 		for _, r := range reqs {
 			asked = append(asked, r.Code)
@@ -79,7 +91,7 @@ func run() int {
 	if *codesFile != "" {
 		codes, err := readCodes(*codesFile)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "scans:", err)
+			fmt.Fprintln(stderr, "scans:", library.Redact(err.Error()))
 			return 2
 		}
 		asked = append(asked, codes...)
@@ -91,15 +103,69 @@ func run() int {
 	}
 
 	now := time.Now().UTC()
-	todo := queue(asked, scanned.Merge(games, store), store, now, time.Duration(*retryDays)*24*time.Hour)
-	if len(todo) == 0 {
-		fmt.Println("nothing to look up")
+	today := now.Format(time.DateOnly)
+	merged := scanned.Merge(games, store)
+	todo := queue(asked, merged, store, now, time.Duration(*retryDays)*24*time.Hour)
+	var settled []outcome
+	if db != nil && len(todo) > 0 {
+		hits, err := db.LookupCodes(ctx, todo)
+		if err != nil {
+			// Without the library's answer eBay is not asked: it could spend
+			// calls on codes the library knows.
+			fmt.Fprintln(stderr, "scans: the library was not read:", library.Redact(err.Error()))
+			return 1
+		}
+		settled, todo = fromDatabase(hits, merged, todo)
+	}
+
+	// finish reports the run and keeps what eBay taught: in scanned.json, and
+	// in the library's tables when there is a database. The library's own
+	// answers are already there. eBay's calls are spent either way, so a
+	// failure further on keeps what came before it.
+	finish := func(looked []outcome, waiting int) int {
+		for _, line := range summary(append(slices.Clone(settled), looked...), waiting) {
+			fmt.Fprintln(stdout, line)
+		}
+		if *dryRun || len(looked) == 0 {
+			return 0
+		}
+		store.AsOf = today
+		if err := scanned.Write(*dataDir, store); err != nil {
+			fmt.Fprintln(stderr, "scans:", library.Redact(err.Error()))
+			return 1
+		}
+		if db == nil {
+			return 0
+		}
+		gameRows, codeRows := toDatabase(looked, scanned.Merge(games, store), store, now.Format(time.RFC3339))
+		if len(codeRows) == 0 {
+			return 0
+		}
+		if err := db.UpsertLibraryGames(ctx, gameRows); err != nil {
+			fmt.Fprintln(stderr, "scans: games not stored:", library.Redact(err.Error()))
+			return 1
+		}
+		if err := db.UpsertLibraryCodes(ctx, codeRows); err != nil {
+			fmt.Fprintln(stderr, "scans: codes not stored:", library.Redact(err.Error()))
+			return 1
+		}
 		return 0
+	}
+
+	if len(todo) == 0 {
+		if len(settled) == 0 {
+			fmt.Fprintln(stdout, "nothing to look up")
+			return 0
+		}
+		return finish(nil, 0)
 	}
 
 	id, secret := os.Getenv("EBAY_CLIENT_ID"), os.Getenv("EBAY_CLIENT_SECRET")
 	if id == "" || secret == "" {
-		fmt.Fprintf(os.Stderr, "scans: %d codes to look up; set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET\n", len(todo))
+		if code := finish(nil, len(todo)); code != 0 {
+			return code
+		}
+		fmt.Fprintf(stderr, "scans: %d codes to look up; set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET\n", len(todo))
 		return 2
 	}
 	var opts []ebay.Option
@@ -108,20 +174,12 @@ func run() int {
 	}
 	client := ebay.New(id, secret, opts...)
 
-	done, waiting, lookErr := lookup(ctx, client, &store, games, todo, *budgetN, now.Format(time.DateOnly))
-	for _, line := range summary(done, waiting) {
-		fmt.Println(line)
-	}
-	if !*dryRun && len(done) > 0 {
-		store.AsOf = now.Format(time.DateOnly)
-		// What was learned before a stop is kept: those calls are spent.
-		if err := scanned.Write(*dataDir, store); err != nil {
-			fmt.Fprintln(os.Stderr, "scans:", err)
-			return 1
-		}
+	looked, waiting, lookErr := lookup(ctx, client, &store, games, todo, *budgetN, today)
+	if code := finish(looked, waiting); code != 0 {
+		return code
 	}
 	if lookErr != nil {
-		fmt.Fprintln(os.Stderr, "scans: stopped early:", lookErr)
+		fmt.Fprintln(stderr, "scans: stopped early:", library.Redact(lookErr.Error()))
 		return 1
 	}
 	return 0

@@ -290,7 +290,7 @@ func judge(l provider.Listing, g catalog.Game, media classify.Media) verdict {
 		return verdict{label: "skip:region"}
 	case !namesPlatform(l.Title, g.Platform):
 		return verdict{label: "skip:platform"}
-	case !classify.Mentions(l.Title, g.Title), !hasRequired(l.Title, g.Ebay.Require):
+	case !classify.Mentions(titleWords(l.Title, g.Platform), g.Title), !hasRequired(l.Title, g.Ebay.Require):
 		return verdict{label: "skip:not-this-game"}
 	}
 	res := classify.ClassifyFor(l.Title, g.Title, media)

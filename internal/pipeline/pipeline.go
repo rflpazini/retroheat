@@ -63,6 +63,10 @@ type Options struct {
 	// shelf counts it is a convenience: a failed read keeps the rate the
 	// last run published, and never costs the run its prices.
 	FX fx.Source
+	// Library, when set with Counter, names the library games people keep,
+	// which are then priced weekly beside the catalog. Without it the ones
+	// the last run carried stay.
+	Library LibraryReader
 }
 
 type Result struct {
@@ -97,6 +101,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// Read once, before pricing: who keeps a library game decides whether
+	// it is priced, and the same rows fill the game files at the end.
+	counts, counted := readCounts(ctx, o.Counter, log)
+	games = withHeld(ctx, games, counts, counted, o.Library, o.DataDir, log)
 	anns, err := catalog.LoadAnnotations(filepath.Join(o.CatalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
 		return Result{}, err
@@ -366,7 +374,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			log.Info("mirrored", slog.Int("points", len(mirrored)))
 		}
 	}
-	if err := writeCatalogFiles(o.DataDir, today, allGames, latestAnn, shelfCounts(ctx, o.Counter, o.DataDir, log)); err != nil {
+	if err := writeCatalogFiles(o.DataDir, today, allGames, latestAnn, shelfFrom(counts, counted, o.DataDir)); err != nil {
 		return Result{}, err
 	}
 	return res, nil
@@ -407,15 +415,25 @@ func carriedShelf(dataDir string) shelfLookup {
 	}
 }
 
-// shelfCounts asks the accounts how many people keep and want each game and
-// applies the publication floor; a game the view does not name has nobody.
-func shelfCounts(ctx context.Context, c mirror.Counter, dataDir string, log *slog.Logger) shelfLookup {
+// readCounts asks the accounts how many people keep and want each game.
+// counted is false when there is no one to ask or the read failed; the run
+// then keeps what the last counted run published.
+func readCounts(ctx context.Context, c mirror.Counter, log *slog.Logger) (rows []mirror.ShelfCount, counted bool) {
 	if c == nil {
-		return carriedShelf(dataDir)
+		return nil, false
 	}
 	rows, err := c.ShelfCounts(ctx)
 	if err != nil {
 		log.Error("shelf counts not read; keeping the last published", slog.String("err", err.Error()))
+		return nil, false
+	}
+	return rows, true
+}
+
+// shelfFrom applies the publication floor to the counts; a game the view
+// does not name has nobody. Without counts, the last published stand.
+func shelfFrom(rows []mirror.ShelfCount, counted bool, dataDir string) shelfLookup {
+	if !counted {
 		return carriedShelf(dataDir)
 	}
 	counts := make(map[string]*snapshot.ShelfCount, len(rows))
@@ -604,6 +622,8 @@ func WriteCatalogOnly(dataDir, catalogDir string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// No shelves are seen here: the library games the last run carried stay.
+	games = withHeld(context.Background(), games, nil, false, nil, dataDir, slog.New(slog.DiscardHandler))
 	anns, err := catalog.LoadAnnotations(filepath.Join(catalogDir, catalog.AnnotationsFile), games)
 	if err != nil {
 		return err

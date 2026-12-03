@@ -2,6 +2,7 @@ package ebay
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,9 @@ func TestForeignReadsTheListingAgainstTheEntrysRegion(t *testing.T) {
 	us := catalog.Game{Region: catalog.RegionNTSCU}
 	pal := catalog.Game{Region: catalog.RegionPAL}
 	jp := catalog.Game{Region: catalog.RegionNTSCJ}
+	snesUS := catalog.Game{Platform: catalog.SNES, Region: catalog.RegionNTSCU}
+	snesPAL := catalog.Game{Platform: catalog.SNES, Region: catalog.RegionPAL}
+	snesJP := catalog.Game{Platform: catalog.SNES, Region: catalog.RegionNTSCJ}
 
 	cases := []struct {
 		title string
@@ -62,6 +66,17 @@ func TestForeignReadsTheListingAgainstTheEntrysRegion(t *testing.T) {
 		// A Japan-only release is all imports; only PAL copies are foreign.
 		{"Capcom vs SNK 2 Sega Dreamcast Japan Import CIB", jp, false},
 		{"Capcom vs SNK 2 Dreamcast PAL UK Complete", jp, true},
+		// The Super Famicom was sold only in Japan, so on the Super Nintendo
+		// its name marks a Japanese cartridge even when the seller never
+		// writes "Japan".
+		{"Chrono Trigger Super Famicom SFC cart", snesUS, true},
+		{"Chrono Trigger SFC Nintendo cartridge", snesUS, true},
+		{"Chrono Trigger SuperFamicom cartridge SNES", snesUS, true},
+		{"Chrono Trigger SNES Super Nintendo cart", snesUS, false},
+		{"Super Mario World Super Famicom boxed", snesPAL, true},
+		{"Final Fantasy VI Super Famicom complete", snesJP, false},
+		// Other platforms keep their rules: the SFC words belong to the SNES.
+		{"Sin and Punishment N64 Famicom style cart", us, false},
 	}
 	for _, c := range cases {
 		if got := foreign(c.title, c.g); got != c.want {
@@ -104,10 +119,85 @@ func TestNamesPlatformAcceptsEverySpellingSellersUse(t *testing.T) {
 		{"Metroid Fusion Gameboy Advance", catalog.GBA, true},
 		{"Tetris Nintendo Gameboy DMG", catalog.GB, true},
 		{"Garou Mark of the Wolves Neo Geo AES", catalog.Dreamcast, false},
+		// The Super Nintendo goes by four names and the Super Famicom is the
+		// same console.
+		{"Super Metroid SNES Authentic Tested", catalog.SNES, true},
+		{"Super Metroid Super Nintendo CIB", catalog.SNES, true},
+		{"Super Metroid (Super Nintendo Entertainment System, 1994)", catalog.SNES, true},
+		{"Super Metroid Super NES cart", catalog.SNES, true},
+		{"Super Metroid SuperNintendo cartridge", catalog.SNES, true},
+		{"Super Metroid Super Famicom SFC Japan", catalog.SNES, true},
+		{"Super Metroid SFC", catalog.SNES, true},
+		// The console's name often closes the title, before a bracket or a
+		// mark the normalisation turns into a trailing space.
+		{"Chrono Trigger (Super Nintendo)", catalog.SNES, true},
+		{"Mega Man X - Super Nintendo!", catalog.SNES, true},
+		{"EarthBound [Super Nintendo]", catalog.SNES, true},
+		{"Super Mario 64 (Super Nintendo 64)", catalog.SNES, false},
+		// The NES is another console, and "Super Nintendo 64" is a seller's
+		// slip for the N64.
+		{"Super Mario Bros 3 NES Nintendo cart", catalog.SNES, false},
+		{"NES Classic Edition Mini 30 games", catalog.SNES, false},
+		{"Super Mario 64 Nintendo 64 N64", catalog.SNES, false},
+		{"Super Mario 64 Super Nintendo 64 cart", catalog.SNES, false},
+		{"Super Mario 64 SuperNintendo64", catalog.SNES, false},
+		{"Super Mario RPG Nintendo Switch", catalog.SNES, false},
 	}
 	for _, c := range cases {
 		if got := namesPlatform(c.title, c.p); got != c.want {
 			t.Errorf("namesPlatform(%q, %s) = %v, want %v", c.title, c.p, got, c.want)
+		}
+	}
+}
+
+// A platform with no spellings would let every widened search's other
+// consoles through without a word: namesPlatform says yes to anything.
+func TestEveryPlatformHasSellerSpellings(t *testing.T) {
+	t.Parallel()
+	for _, p := range catalog.Platforms {
+		if _, ok := platformNames[p]; !ok {
+			t.Errorf("platformNames has no spellings for %s", p)
+		}
+	}
+}
+
+// A platform eBay's products are never read for cannot be resolved from a
+// scanned code, and a missing entry would panic where the names are stripped.
+func TestEveryPlatformIsReadOffProducts(t *testing.T) {
+	t.Parallel()
+	for _, p := range catalog.Platforms {
+		if _, ok := productPlatform[p]; !ok {
+			t.Errorf("productPlatform has no name for %s", p)
+		}
+		if !slices.Contains(platformOrder, p) {
+			t.Errorf("platformOrder leaves out %s", p)
+		}
+	}
+}
+
+// "Super" is half of "Super Nintendo", so on that platform it would count
+// toward every Super Something title: a Kirby's Dream Course listing would
+// share "Kirby" and "Super" with Kirby Super Star.
+func TestSuperNintendoDoesNotLendItsWordsToTheTitle(t *testing.T) {
+	t.Parallel()
+	kirby := catalog.Game{ID: "kirby-super-star-snes", Title: "Kirby Super Star", Platform: catalog.SNES}
+	metroid := catalog.Game{ID: "super-metroid-snes", Title: "Super Metroid", Platform: catalog.SNES}
+	cases := []struct {
+		title string
+		g     catalog.Game
+		want  string
+	}{
+		{"Kirby's Dream Course Super Nintendo SNES cart", kirby, "skip:not-this-game"},
+		{"Kirby's Avalanche Super NES authentic", kirby, "skip:not-this-game"},
+		{"Kirby's Dream Course Super-Nintendo cart", kirby, "skip:not-this-game"},
+		{"Kirby Super Star Super Nintendo SNES cart", kirby, "loose:bare"},
+		{"Kirby Superstar SNES authentic", kirby, "loose:bare"},
+		{"Donkey Kong Country Super Nintendo SNES", metroid, "skip:not-this-game"},
+		{"Super Metroid Super Nintendo SNES", metroid, "loose:bare"},
+	}
+	for _, c := range cases {
+		if got := judge(provider.Listing{Title: c.title, PriceCents: 3000, Currency: "USD"}, c.g, mediaOf(c.g)).label; got != c.want {
+			t.Errorf("judge(%q, %s) = %s, want %s", c.title, c.g.ID, got, c.want)
 		}
 	}
 }
@@ -178,6 +268,7 @@ func TestQuotesFromListingsSaysWhyAGameCannotBePriced(t *testing.T) {
 func TestMediaOfTellsCartridgesCardsAndDiscsApart(t *testing.T) {
 	t.Parallel()
 	cases := map[catalog.Platform]classify.Media{
+		catalog.SNES: classify.Boxed,
 		catalog.N64:  classify.Boxed,
 		catalog.GB:   classify.Boxed,
 		catalog.GBC:  classify.Boxed,

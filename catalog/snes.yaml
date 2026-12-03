@@ -1,0 +1,162 @@
+platform: snes
+games:
+  - id: super-metroid-snes
+    title: "Super Metroid"
+    info:
+      developer: "Nintendo Research & Development 1"
+      publisher: "Nintendo"
+      year: 1994
+      genre: "Metroidvania"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/e/e4/Smetroidbox.jpg"
+      about: "Super Metroid is a 1994 action-adventure game developed by Nintendo and Intelligent Systems and published by Nintendo for the Super Nintendo Entertainment System (SNES). It is the third Metroid game, following the Game Boy game Metroid II: Return of Samus (1991)."
+      about_url: "https://en.wikipedia.org/wiki/Super_Metroid"
+    ebay:
+      query: "Super Metroid (snes, \"super nintendo\")"
+      negative: ["guide", "nintendo power", "fusion", "zero mission", "repro", "reproduction"]
+  - id: chrono-trigger-snes
+    title: "Chrono Trigger"
+    info:
+      developer: "Square"
+      publisher: "Square"
+      year: 1995
+      genre: "Role-playing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/a/a7/Chrono_Trigger.jpg"
+      about: "Chrono Trigger is a 1995 role-playing video game developed and published by Square for the Super Nintendo Entertainment System. It is the first installment of the Chrono series."
+      about_url: "https://en.wikipedia.org/wiki/Chrono_Trigger"
+    ebay:
+      query: "Chrono Trigger (snes, \"super nintendo\")"
+      negative: ["ds", "nintendo ds", "chrono cross", "guide", "nintendo power", "repro", "reproduction"]
+  - id: earthbound-snes
+    title: "EarthBound"
+    info:
+      developer: "Ape and HAL Laboratory"
+      publisher: "Nintendo"
+      year: 1994
+      genre: "Role-playing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/1/1f/EarthBound_Box.jpg"
+      about: "EarthBound, originally released in Japan as Mother 2: Gīgu no Gyakushū, is a 1994 role-playing video game developed by Ape Inc. and HAL Laboratory and published by Nintendo for the Super Nintendo Entertainment System."
+      about_url: "https://en.wikipedia.org/wiki/EarthBound"
+    ebay:
+      query: "(earthbound, \"earth bound\") (snes, \"super nintendo\")"
+      negative: ["beginnings", "mother 3", "guide only", "nintendo power", "repro", "reproduction"]
+  - id: super-mario-world-snes
+    title: "Super Mario World"
+    info:
+      developer: "Nintendo Entertainment Analysis & Development"
+      publisher: "Nintendo"
+      year: 1990
+      genre: "2D platform"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/3/32/Super_Mario_World_Coverart.png"
+      about: "Super Mario World is a 1990 platform game developed and published by Nintendo for the Super Nintendo Entertainment System (SNES). It was released in Japan in 1990, in North America in 1991 and PAL territories in 1992."
+      about_url: "https://en.wikipedia.org/wiki/Super_Mario_World"
+    ebay:
+      query: "Super Mario World (snes, \"super nintendo\")"
+      negative: ["yoshi's island", "super mario world 2", "all stars", "all-stars", "allstars", "advance", "guide", "snes classic", "classic edition", "repro", "reproduction"]
+      require: ["world"]
+  - id: zelda-a-link-to-the-past-snes
+    title: "The Legend of Zelda: A Link to the Past"
+    info:
+      developer: "Nintendo Entertainment Analysis & Development"
+      publisher: "Nintendo"
+      year: 1991
+      genre: "Action-adventure"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/2/21/The_Legend_of_Zelda_A_Link_to_the_Past_SNES_Game_Cover.jpg"
+      about: "The Legend of Zelda: A Link to the Past is a 1991 action-adventure game developed and published by Nintendo for the Super Nintendo Entertainment System (SNES). It is the third game in The Legend of Zelda series, following Zelda II: The Adventure of Link (1987)."
+      about_url: "https://en.wikipedia.org/wiki/The_Legend_of_Zelda:_A_Link_to_the_Past"
+    ebay:
+      query: "Zelda Link to the Past (snes, \"super nintendo\")"
+      negative: ["four swords", "between worlds", "3ds", "guide", "nintendo power", "snes classic", "classic edition", "repro", "reproduction"]
+      require: ["past"]
+  - id: donkey-kong-country-snes
+    title: "Donkey Kong Country"
+    info:
+      developer: "Rare Ltd."
+      publisher: "Nintendo"
+      year: 1994
+      genre: "2D platform"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/1/1a/Donkey_Kong_Country_SNES_cover.png"
+      about: "Donkey Kong Country, known in Japan as Super Donkey Kong, is a 1994 platform game developed by Rare and published by Nintendo for the Super Nintendo Entertainment System (SNES). It follows the gorilla Donkey Kong and his nephew Diddy Kong as they set out to recover their stolen banana hoard from the crocodile King K."
+      about_url: "https://en.wikipedia.org/wiki/Donkey_Kong_Country"
+    ebay:
+      query: "Donkey Kong Country (snes, \"super nintendo\")"
+      negative: ["donkey kong country 2", "donkey kong country 3", "diddy's kong quest", "double trouble", "competition", "returns", "tropical freeze", "advance", "guide", "snes classic", "classic edition", "repro", "reproduction"]
+  - id: final-fantasy-iii-snes
+    title: "Final Fantasy III"
+    info:
+      developer: "Square"
+      publisher: "Square"
+      year: 1994
+      genre: "Role-playing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/0/05/Final_Fantasy_VI.jpg"
+      about: "Final Fantasy VI, titled Final Fantasy III in its initial North American release, is a 1994 role-playing video game developed and published by Square for the Super Nintendo Entertainment System."
+      about_url: "https://en.wikipedia.org/wiki/Final_Fantasy_VI"
+    ebay:
+      query: "Final Fantasy (iii, 3) (snes, \"super nintendo\")"
+      negative: ["ds", "nintendo ds", "3ds", "pixel remaster", "advance", "guide", "nintendo power", "repro", "reproduction"]
+  - id: super-mario-rpg-snes
+    title: "Super Mario RPG"
+    info:
+      developer: "Square"
+      publisher: "Nintendo"
+      year: 1996
+      genre: "Action role-playing"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/89/SuperMarioRPGSNESCoverArtUS.jpg"
+      about: "Super Mario RPG: Legend of the Seven Stars is a 1996 role-playing video game developed by Square and published by Nintendo for the Super Nintendo Entertainment System (SNES)."
+      about_url: "https://en.wikipedia.org/wiki/Super_Mario_RPG"
+    ebay:
+      query: "Super Mario RPG (snes, \"super nintendo\")"
+      negative: ["switch", "guide", "nintendo power", "snes classic", "classic edition", "repro", "reproduction"]
+      require: ["rpg"]
+  - id: mega-man-x-snes
+    title: "Mega Man X"
+    info:
+      developer: "Capcom"
+      publisher: "Capcom"
+      year: 1993
+      genre: "Action"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/f/f1/Mega_Man_X_Coverart.png"
+      about: "Mega Man X is a 1993 platform game developed and published by Capcom for the Super Nintendo Entertainment System. It was the first Mega Man game for the 16-bit console and the first game in the Mega Man X series, a spin-off of the original Mega Man series that began on the Super NES's predecessor, the Nintendo Entertainment System."
+      about_url: "https://en.wikipedia.org/wiki/Mega_Man_X_%28video_game%29"
+    ebay:
+      query: "(\"mega man x\", \"megaman x\") (snes, \"super nintendo\")"
+      negative: ["x2", "x3", "collection", "maverick hunter", "guide", "snes classic", "classic edition", "repro", "reproduction"]
+  - id: super-castlevania-iv-snes
+    title: "Super Castlevania IV"
+    info:
+      developer: "Konami"
+      publisher: "Konami"
+      year: 1991
+      genre: "Platformer"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/c/c2/Super_Castlevania_IV_North_American_SNES_box_art.png"
+      about: "Super Castlevania IV is a 1991 platform game developed and published by Konami for the Super Nintendo Entertainment System."
+      about_url: "https://en.wikipedia.org/wiki/Super_Castlevania_IV"
+    ebay:
+      query: "Castlevania (iv, 4) (snes, \"super nintendo\")"
+      negative: ["dracula x", "anniversary", "collection", "switch", "guide", "nintendo power", "repro", "reproduction"]
+  - id: street-fighter-ii-turbo-snes
+    title: "Street Fighter II Turbo"
+    info:
+      developer: "Capcom"
+      publisher: "Capcom"
+      year: 1993
+      genre: "Fighting"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/8/81/Street_Fighter_II_Hyper_Fighting_cover.jpg"
+      about: "Street Fighter II Turbo: Hyper Fighting, released as Street Fighter II Dash Turbo in Japan, is a 1992 fighting game developed and published by Capcom for arcades. It is the third arcade version of Street Fighter II, part of the Street Fighter franchise, following Street Fighter II: Champion Edition, and was initially released as an enhancement kit for that game."
+      about_url: "https://en.wikipedia.org/wiki/Street_Fighter_II_Turbo"
+    ebay:
+      query: "Street Fighter (ii, 2) Turbo (snes, \"super nintendo\")"
+      negative: ["super street fighter", "alpha", "genesis", "champion edition", "collection", "guide", "repro", "reproduction"]
+      require: ["turbo"]
+  - id: kirby-super-star-snes
+    title: "Kirby Super Star"
+    info:
+      developer: "HAL Laboratory"
+      publisher: "Nintendo"
+      year: 1996
+      genre: "Platformer"
+      cover_url: "https://upload.wikimedia.org/wikipedia/en/3/3a/Kirby_Super_Star_Coverart.png"
+      about: "Kirby Super Star, released as Kirby's Fun Pak in PAL regions, is a 1996 anthology platform game developed by HAL Laboratory and published by Nintendo for the Super Nintendo Entertainment System. It is part of the Kirby series of video games by HAL Laboratory."
+      about_url: "https://en.wikipedia.org/wiki/Kirby_Super_Star"
+    ebay:
+      query: "Kirby (\"super star\", superstar) (snes, \"super nintendo\")"
+      negative: ["ultra", "ds", "guide", "nintendo power", "snes classic", "classic edition", "repro", "reproduction"]

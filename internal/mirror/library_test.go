@@ -1,0 +1,271 @@
+package mirror_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
+	"github.com/rflpazini/retroheat/internal/mirror"
+)
+
+// fakeLibrary is enough of PostgREST for the library's tables: rows by
+// primary key, merge-duplicates upserts, in.() filters, limit and offset,
+// and a log of every request.
+type fakeLibrary struct {
+	mu       sync.Mutex
+	tables   map[string]map[string]map[string]any // table -> pk -> row
+	requests []string
+	posts    map[string][]int // table -> rows per upsert
+	fail     map[string]int   // table -> status every request answers
+}
+
+var primaryKey = map[string]string{"library_games": "id", "library_codes": "code", "barcode_misses": "code"}
+
+func newFakeLibrary(t *testing.T) (*fakeLibrary, *mirror.Supabase) {
+	t.Helper()
+	f := &fakeLibrary{tables: map[string]map[string]map[string]any{}, posts: map[string][]int{}, fail: map[string]int{}}
+	srv := httptest.NewServer(f.handler(t))
+	t.Cleanup(srv.Close)
+	return f, mirror.NewSupabase(srv.URL, "service-key", mirror.WithBatchSize(2), mirror.WithPageSize(2))
+}
+
+func (f *fakeLibrary) handler(t *testing.T) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.requests = append(f.requests, r.Method+" "+r.URL.RequestURI())
+		if r.Header.Get("apikey") != "service-key" || r.Header.Get("Authorization") != "Bearer service-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		table := strings.TrimPrefix(r.URL.Path, "/rest/v1/")
+		pk, ok := primaryKey[table]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if status := f.fail[table]; status != 0 {
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"message":"duplicate key value violates unique constraint","details":"Key (code)=(0000002000091) already exists."}`)
+			return
+		}
+		if f.tables[table] == nil {
+			f.tables[table] = map[string]map[string]any{}
+		}
+		switch r.Method {
+		case http.MethodPost:
+			if r.URL.Query().Get("on_conflict") != pk || !strings.Contains(r.Header.Get("Prefer"), "resolution=merge-duplicates") {
+				t.Errorf("%s: upsert without merge on %s: %s %v", table, pk, r.URL.RawQuery, r.Header.Get("Prefer"))
+			}
+			var rows []map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&rows); err != nil {
+				t.Errorf("%s: body is not a list of rows: %v", table, err)
+			}
+			for _, row := range rows {
+				f.tables[table][row[pk].(string)] = row
+			}
+			f.posts[table] = append(f.posts[table], len(rows))
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodGet:
+			var out []map[string]any
+			for _, row := range f.tables[table] {
+				if matches(r.URL.Query(), row) {
+					out = append(out, row)
+				}
+			}
+			slices.SortFunc(out, func(a, b map[string]any) int { return strings.Compare(a[pk].(string), b[pk].(string)) })
+			offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+			if offset > len(out) {
+				offset = len(out)
+			}
+			out = out[offset:]
+			if limit > 0 && limit < len(out) {
+				out = out[:limit]
+			}
+			if out == nil {
+				out = []map[string]any{}
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+}
+
+// matches applies the in.() and eq. filters the mirror sends.
+func matches(q map[string][]string, row map[string]any) bool {
+	for col, vals := range q {
+		switch col {
+		case "select", "order", "limit", "offset":
+			continue
+		}
+		v := vals[0]
+		got := fmt.Sprint(row[col])
+		switch {
+		case strings.HasPrefix(v, "in.(") && strings.HasSuffix(v, ")"):
+			if !slices.Contains(strings.Split(v[4:len(v)-1], ","), got) {
+				return false
+			}
+		case strings.HasPrefix(v, "eq."):
+			if got != v[3:] {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func someGames() []library.GameRow {
+	return []library.GameRow{
+		{ID: "spider-man-web-of-shadows-ps2", Title: "Spider-Man: Web of Shadows", Platform: catalog.PS2, Region: ptr(catalog.RegionNTSCU), Year: ptr(2008), InCatalog: true, UpdatedAt: "2026-12-03T12:00:00Z"},
+		{ID: "okage-shadow-king-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2, Region: ptr(catalog.RegionNTSCU), UpdatedAt: "2026-12-03T12:00:00Z"},
+		{ID: "a-korean-game-ps2", Title: "A Korean Game", Platform: catalog.PS2, UpdatedAt: "2026-12-03T12:00:00Z"},
+	}
+}
+
+func someCodes() []library.CodeRow {
+	return []library.CodeRow{
+		{Code: "2000000000001", GameID: "spider-man-web-of-shadows-ps2", Region: ptr(catalog.RegionNTSCU), Serial: ptr("SLUS-21822"), Source: library.SourceRedump, UpdatedAt: "2026-12-03T12:00:00Z"},
+		{Code: "2000000000002", GameID: "spider-man-web-of-shadows-ps2", Source: library.SourceCatalog, UpdatedAt: "2026-12-03T12:00:00Z"},
+		{Code: "2000000000003", GameID: "okage-shadow-king-ps2", Variant: ptr(catalog.VariantGreatestHits), Source: library.SourceScan, UpdatedAt: "2026-12-03T12:00:00Z"},
+	}
+}
+
+// Rows go up in batches, each one merging on the table's key, and every row
+// carries every column, null included: PostgREST takes a batch's columns
+// from its first row.
+func TestLibraryUpsertsBatchEveryColumn(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryGames(ctx, someGames()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertLibraryCodes(ctx, someCodes()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.posts["library_games"], []int{2, 1}) || !slices.Equal(f.posts["library_codes"], []int{2, 1}) {
+		t.Errorf("batches = %v", f.posts)
+	}
+	korean := f.tables["library_games"]["a-korean-game-ps2"]
+	for _, col := range []string{"id", "title", "platform", "region", "year", "in_catalog", "updated_at"} {
+		if _, ok := korean[col]; !ok {
+			t.Errorf("library_games row lacks %s: %v", col, korean)
+		}
+	}
+	if korean["region"] != nil || korean["year"] != nil {
+		t.Errorf("an unknown region or year must be null: %v", korean)
+	}
+	code := f.tables["library_codes"]["2000000000002"]
+	for _, col := range []string{"code", "game_id", "region", "serial", "variant", "source", "updated_at"} {
+		if _, ok := code[col]; !ok {
+			t.Errorf("library_codes row lacks %s: %v", col, code)
+		}
+	}
+	if err := s.UpsertLibraryGames(ctx, nil); err != nil || len(f.posts["library_games"]) != 2 {
+		t.Errorf("nothing to send made a request: %v", err)
+	}
+}
+
+func TestLibraryReadsByCodeByGameAndBySource(t *testing.T) {
+	t.Parallel()
+	_, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryGames(ctx, someGames()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertLibraryCodes(ctx, someCodes()); err != nil {
+		t.Fatal(err)
+	}
+
+	hits, err := s.LookupCodes(ctx, []string{"2000000000003", "2999999999999", "2000000000001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 || hits[0].Code != "2000000000001" || *hits[0].Serial != "SLUS-21822" || hits[1].GameID != "okage-shadow-king-ps2" || *hits[1].Variant != catalog.VariantGreatestHits {
+		t.Errorf("LookupCodes = %+v", hits)
+	}
+
+	games, err := s.LibraryGames(ctx, []string{"okage-shadow-king-ps2", "a-korean-game-ps2", "not-a-game-ps2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(games) != 2 || games[0].ID != "a-korean-game-ps2" || games[0].Region != nil || games[1].Title != "Okage: Shadow King" {
+		t.Errorf("LibraryGames = %+v", games)
+	}
+
+	owned, err := s.LibraryCodesFrom(ctx, library.SourceCatalog, library.SourceScan, library.SourceReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(owned) != 2 || owned[0].Source != library.SourceCatalog || owned[1].Source != library.SourceScan {
+		t.Errorf("LibraryCodesFrom = %+v", owned)
+	}
+
+	none, err := s.LookupCodes(ctx, nil)
+	if err != nil || len(none) != 0 {
+		t.Errorf("looking up nothing = %v, %v", none, err)
+	}
+}
+
+// Long lists are asked for in pieces, so no request outgrows a URL.
+func TestLibraryReadsALongListInPieces(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	codes := make([]string, 250)
+	for i := range codes {
+		codes[i] = fmt.Sprintf("2%012d", i)
+	}
+	if _, err := s.LookupCodes(context.Background(), codes); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range f.requests {
+		if strings.HasPrefix(r, "GET /rest/v1/library_codes") {
+			n++
+			if len(r) > 4096 {
+				t.Errorf("a request of %d bytes", len(r))
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d requests for 250 codes, want 3", n)
+	}
+}
+
+func TestLibraryReportsTheServersAnswer(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	f.fail["library_games"] = http.StatusBadRequest
+	f.fail["library_codes"] = http.StatusConflict
+	if err := s.UpsertLibraryGames(ctx, someGames()); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Errorf("UpsertLibraryGames err = %v", err)
+	}
+	if err := s.UpsertLibraryCodes(ctx, someCodes()); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("UpsertLibraryCodes err = %v", err)
+	}
+	if _, err := s.LookupCodes(ctx, []string{"2000000000001"}); err == nil {
+		t.Error("LookupCodes hid a failure")
+	}
+	if _, err := s.LibraryCodesFrom(ctx, library.SourceCatalog); err == nil {
+		t.Error("LibraryCodesFrom hid a failure")
+	}
+	if _, err := s.LibraryGames(ctx, []string{"okage-shadow-king-ps2"}); err == nil {
+		t.Error("LibraryGames hid a failure")
+	}
+}

@@ -1,0 +1,109 @@
+package mirror
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/rflpazini/retroheat/internal/library"
+)
+
+// The game library's tables (supabase/migrations/0009_library.sql) are the
+// only place barcodes live. They are closed to the site's keys; these
+// methods, with the service role, are how cmd/library, cmd/scans and the
+// collector reach them.
+
+// inChunk caps the values one in.() filter carries, so a request never
+// outgrows a URL.
+const inChunk = 100
+
+const (
+	gameColumns = "id,title,platform,region,year,in_catalog,updated_at"
+	codeColumns = "code,game_id,region,serial,variant,source,updated_at"
+)
+
+// UpsertLibraryGames writes games in batches, each merging on the id.
+func (s *Supabase) UpsertLibraryGames(ctx context.Context, rows []library.GameRow) error {
+	return upsertAll(ctx, s, "library_games", "id", rows)
+}
+
+// UpsertLibraryCodes writes codes in batches, each merging on the code.
+// Every game a code names must already be there.
+func (s *Supabase) UpsertLibraryCodes(ctx context.Context, rows []library.CodeRow) error {
+	return upsertAll(ctx, s, "library_codes", "code", rows)
+}
+
+func upsertAll[T any](ctx context.Context, s *Supabase, table, key string, rows []T) error {
+	for start := 0; start < len(rows); start += s.batchSize {
+		end := min(start+s.batchSize, len(rows))
+		if err := s.write(ctx, table, key, rows[start:end]); err != nil {
+			return fmt.Errorf("upsert %s %d-%d of %d: %w", table, start, end, len(rows), err)
+		}
+	}
+	return nil
+}
+
+// LookupCodes returns the rows of the codes the library knows among codes,
+// in code order. A code it does not know is simply absent.
+func (s *Supabase) LookupCodes(ctx context.Context, codes []string) ([]library.CodeRow, error) {
+	return readIn[library.CodeRow](ctx, s, "library_codes", codeColumns, "code", codes)
+}
+
+// LibraryGames returns the games among ids, in id order.
+func (s *Supabase) LibraryGames(ctx context.Context, ids []string) ([]library.GameRow, error) {
+	return readIn[library.GameRow](ctx, s, "library_games", gameColumns, "id", ids)
+}
+
+// LibraryCodesFrom returns every code the given sources gave, in code
+// order, a page at a time: the codes a rebuild of the library must not
+// take from the catalog, a scan or a checked report.
+func (s *Supabase) LibraryCodesFrom(ctx context.Context, sources ...string) ([]library.CodeRow, error) {
+	return readPages[library.CodeRow](ctx, s, "library_codes", codeColumns, "code", url.Values{"source": {"in.(" + strings.Join(sources, ",") + ")"}})
+}
+
+// readIn reads the rows whose column is one of values, a chunk of values
+// per request.
+func readIn[T any](ctx context.Context, s *Supabase, table, columns, column string, values []string) ([]T, error) {
+	var all []T
+	for start := 0; start < len(values); start += inChunk {
+		chunk := values[start:min(start+inChunk, len(values))]
+		page, err := readPages[T](ctx, s, table, columns, column, url.Values{column: {"in.(" + strings.Join(chunk, ",") + ")"}})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+	}
+	return all, nil
+}
+
+// readPages reads every row the filter selects, ordered by key so pages
+// never overlap, until an empty page, as Points does.
+func readPages[T any](ctx context.Context, s *Supabase, table, columns, key string, filter url.Values) ([]T, error) {
+	var all []T
+	for offset := 0; ; offset += s.pageSize {
+		q := url.Values{
+			"select": {columns},
+			"order":  {key + ".asc"},
+			"limit":  {fmt.Sprint(s.pageSize)},
+			"offset": {fmt.Sprint(offset)},
+		}
+		for k, v := range filter {
+			q[k] = v
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/rest/v1/"+table+"?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		s.authorize(req)
+		var page []T
+		if err := s.do(req, &page); err != nil {
+			return nil, fmt.Errorf("read %s at offset %d: %w", table, offset, err)
+		}
+		if len(page) == 0 {
+			return all, nil
+		}
+		all = append(all, page...)
+	}
+}

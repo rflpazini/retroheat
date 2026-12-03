@@ -286,7 +286,7 @@ func TestLoadAnnotationsMissingFileIsNotAnError(t *testing.T) {
 // instead of loose, so the packaging of every platform is pinned here.
 func TestPlatformPackaging(t *testing.T) {
 	t.Parallel()
-	for _, p := range []catalog.Platform{catalog.N64, catalog.GB, catalog.GBC, catalog.GBA} {
+	for _, p := range []catalog.Platform{catalog.SNES, catalog.N64, catalog.GB, catalog.GBC, catalog.GBA} {
 		if !p.Boxed() {
 			t.Errorf("%s.Boxed() = false, want true: it sold cartridges in cardboard boxes", p)
 		}
@@ -321,6 +321,33 @@ func TestGameBoyPlatformsAreValidAndLabelled(t *testing.T) {
 		if got := p.Label(); got != label {
 			t.Errorf("%s.Label() = %q, want %q", p, got, label)
 		}
+	}
+}
+
+// The Super Nintendo and the Super Famicom are one platform: the same
+// cartridges, sold in a cardboard box in every region, so a bare cart is a
+// loose one exactly as on the N64.
+func TestSuperNintendoIsABoxedCartridgePlatform(t *testing.T) {
+	t.Parallel()
+	if !catalog.SNES.Valid() {
+		t.Fatal("SNES.Valid() = false, want true")
+	}
+	if got := catalog.SNES.Label(); got != "Super Nintendo" {
+		t.Errorf("SNES.Label() = %q, want %q", got, "Super Nintendo")
+	}
+	dir := writeCatalog(t, map[string]string{"snes.yaml": `platform: snes
+games:
+  - {id: super-metroid-snes, title: "Super Metroid", ebay: {query: "Super Metroid (snes, \"super nintendo\")"}}
+`})
+	games, err := catalog.Load(dir)
+	if err != nil {
+		t.Fatalf("Load rejected a snes file: %v", err)
+	}
+	if len(games) != 1 || games[0].Platform != catalog.SNES {
+		t.Fatalf("games = %+v, want one entry on platform snes", games)
+	}
+	if err := catalog.Validate(games); err != nil {
+		t.Errorf("Validate rejected a good snes entry: %v", err)
 	}
 }
 

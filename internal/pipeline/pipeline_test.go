@@ -32,7 +32,7 @@ games:
   - id: silent-hill-2-ps2
     title: "Silent Hill 2"
     ebay: {query: "Silent Hill 2 PS2"}
-    barcodes: [{code: "083717200253"}, {code: "083717200505", variant: greatest-hits}]
+    barcodes: [{code: "000002000107"}, {code: "000002000114", variant: greatest-hits}]
   - id: god-hand-ps2
     title: "God Hand"
     ebay: {query: "God Hand PS2"}
@@ -658,7 +658,7 @@ func TestRunSplitsTheCatalogAndWritesAPriceIndex(t *testing.T) {
 	if !strings.Contains(string(cat), `"title"`) || !strings.Contains(string(cat), `"platform"`) {
 		t.Error("catalog.json lost the fields a list needs")
 	}
-	if strings.Contains(string(cat), "083717200253") {
+	if strings.Contains(string(cat), "000002000107") {
 		t.Error("catalog.json carries barcodes; only the scanner needs them, from barcodes.json")
 	}
 
@@ -673,8 +673,8 @@ func TestRunSplitsTheCatalogAndWritesAPriceIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]snapshot.BarcodeEntry{
-		"0083717200253": {ID: "silent-hill-2-ps2"},
-		"0083717200505": {ID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
+		"0000002000107": {ID: "silent-hill-2-ps2"},
+		"0000002000114": {ID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
 	}
 	if len(codes.Codes) != len(want) {
 		t.Errorf("barcodes.json = %+v, want %+v", codes.Codes, want)

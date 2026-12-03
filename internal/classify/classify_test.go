@@ -618,6 +618,8 @@ func TestABareCartridgeOrCardIsLoose(t *testing.T) {
 		// Game Boy carts are boxed media too, and even more often listed bare.
 		{"Pokemon Crystal Version (Game Boy Color, 2001) Authentic Tested", classify.Boxed},
 		{"Mother 3 Nintendo Game Boy Advance GBA Japan Import", classify.Boxed},
+		// So are Super Nintendo carts, whose cardboard boxes rarely survived.
+		{"Super Metroid SNES Super Nintendo Authentic Cartridge Tested", classify.Boxed},
 		{"Rayman Origins - PlayStation Vita (PS Vita) - PERFECT!!", classify.Carded},
 		{"Superbeat: XONiC for PlayStation Vita™", classify.Carded},
 	}

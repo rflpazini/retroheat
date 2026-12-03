@@ -15,10 +15,10 @@ var today = time.Date(2026, 12, 2, 9, 23, 0, 0, time.UTC)
 func sample() scanned.File {
 	f := scanned.Empty()
 	f.AsOf = "2026-12-02"
-	f.Codes["0083717200505"] = scanned.Code{Status: scanned.Matched, GameID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits, EPID: "9190", Product: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", Checked: "2026-12-02"}
-	f.Codes["4902370504729"] = scanned.Code{Status: scanned.Added, GameID: "battle-stadium-don-gamecube", EPID: "42", Product: "Battle Stadium D.O.N (Nintendo GameCube, 2006)", Checked: "2026-12-02"}
-	f.Codes["0045496830236"] = scanned.Code{Status: scanned.Unresolved, Reason: "platform not tracked yet: Super Nintendo", Product: "Super Metroid (Super Nintendo, 1994)", Checked: "2026-11-01"}
-	f.Games = []scanned.Game{{ID: "battle-stadium-don-gamecube", Title: "Battle Stadium D.O.N", Platform: catalog.GameCube, Region: catalog.RegionNTSCJ, Variant: catalog.VariantNone, Year: 2006, Query: `Battle Stadium D.O.N (gamecube, "game cube")`, GTIN: "4902370504729"}}
+	f.Codes["0000002000114"] = scanned.Code{Status: scanned.Matched, GameID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits, EPID: "9190", Product: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", Checked: "2026-12-02"}
+	f.Codes["4900000000023"] = scanned.Code{Status: scanned.Added, GameID: "battle-stadium-don-gamecube", EPID: "42", Product: "Battle Stadium D.O.N (Nintendo GameCube, 2006)", Checked: "2026-12-02"}
+	f.Codes["0000002000077"] = scanned.Code{Status: scanned.Unresolved, Reason: "platform not tracked yet: Super Nintendo", Product: "Super Metroid (Super Nintendo, 1994)", Checked: "2026-11-01"}
+	f.Games = []scanned.Game{{ID: "battle-stadium-don-gamecube", Title: "Battle Stadium D.O.N", Platform: catalog.GameCube, Region: catalog.RegionNTSCJ, Variant: catalog.VariantNone, Year: 2006, Query: `Battle Stadium D.O.N (gamecube, "game cube")`, GTIN: "4900000000023"}}
 	return f
 }
 
@@ -33,7 +33,7 @@ func TestStoreRoundTripsAndWritesTheSameBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Codes) != 3 || len(f.Games) != 1 || f.Codes["4902370504729"].GameID != "battle-stadium-don-gamecube" {
+	if len(f.Codes) != 3 || len(f.Games) != 1 || f.Codes["4900000000023"].GameID != "battle-stadium-don-gamecube" {
 		t.Fatalf("read back %+v", f)
 	}
 	if err := scanned.Write(dir, f); err != nil {
@@ -64,16 +64,16 @@ func TestDueAsksOnceAndRetriesOnlyTheUnresolvedLater(t *testing.T) {
 	t.Parallel()
 	f := sample()
 	month := 30 * 24 * time.Hour
-	if !f.Due("0012345678905", today, month) {
+	if !f.Due("0000002000015", today, month) {
 		t.Error("a code never asked is due")
 	}
-	if f.Due("0083717200505", today, month) || f.Due("4902370504729", today, month) {
+	if f.Due("0000002000114", today, month) || f.Due("4900000000023", today, month) {
 		t.Error("a matched or added code is settled")
 	}
-	if !f.Due("0045496830236", today, month) {
+	if !f.Due("0000002000077", today, month) {
 		t.Error("an unresolved code asked a month ago is due again")
 	}
-	if f.Due("0045496830236", time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), month) {
+	if f.Due("0000002000077", time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), month) {
 		t.Error("an unresolved code asked recently waits")
 	}
 }
@@ -82,24 +82,24 @@ func TestMergeAddsGamesAndCodesAndTheCuratedCatalogWins(t *testing.T) {
 	t.Parallel()
 	curated := []catalog.Game{
 		{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone,
-			Barcodes: []catalog.Barcode{{Code: "083717200253"}}, Ebay: catalog.EbayHints{Query: "Silent Hill 2 PS2"}},
+			Barcodes: []catalog.Barcode{{Code: "000002000107"}}, Ebay: catalog.EbayHints{Query: "Silent Hill 2 PS2"}},
 	}
 	got := scanned.Merge(curated, sample())
 	if len(got) != 2 {
 		t.Fatalf("merged %d games, want the curated one and the scanned one", len(got))
 	}
 	sh := got[0]
-	if len(sh.Barcodes) != 2 || sh.Barcodes[1] != (catalog.Barcode{Code: "0083717200505", Variant: catalog.VariantGreatestHits}) {
+	if len(sh.Barcodes) != 2 || sh.Barcodes[1] != (catalog.Barcode{Code: "0000002000114", Variant: catalog.VariantGreatestHits}) {
 		t.Errorf("curated barcodes = %+v, want the Greatest Hits code added", sh.Barcodes)
 	}
 	if len(curated[0].Barcodes) != 1 {
 		t.Error("Merge changed the caller's catalog")
 	}
 	don := got[1]
-	if !don.ShelfOnly || don.Ebay.GTIN != "4902370504729" || don.Region != catalog.RegionNTSCJ || don.Info == nil || don.Info.Year != 2006 {
+	if !don.ShelfOnly || don.Ebay.GTIN != "4900000000023" || don.Region != catalog.RegionNTSCJ || don.Info == nil || don.Info.Year != 2006 {
 		t.Errorf("scanned game = %+v", don)
 	}
-	if len(don.Barcodes) != 1 || don.Barcodes[0].Code != "4902370504729" {
+	if len(don.Barcodes) != 1 || don.Barcodes[0].Code != "4900000000023" {
 		t.Errorf("scanned game barcodes = %+v", don.Barcodes)
 	}
 	if err := catalog.Validate(got); err != nil {
@@ -109,7 +109,7 @@ func TestMergeAddsGamesAndCodesAndTheCuratedCatalogWins(t *testing.T) {
 	// A person adds the same game and code by hand: the hand-written entry
 	// stands and nothing is listed twice.
 	curated = append(curated, catalog.Game{ID: "battle-stadium-don-gamecube", Title: "Battle Stadium D.O.N", Platform: catalog.GameCube,
-		Region: catalog.RegionNTSCJ, Variant: catalog.VariantNone, Barcodes: []catalog.Barcode{{Code: "4902370504729"}},
+		Region: catalog.RegionNTSCJ, Variant: catalog.VariantNone, Barcodes: []catalog.Barcode{{Code: "4900000000023"}},
 		Ebay: catalog.EbayHints{Query: "Battle Stadium DON gamecube"}})
 	got = scanned.Merge(curated, sample())
 	if len(got) != 2 || got[1].ShelfOnly {

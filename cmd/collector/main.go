@@ -31,29 +31,33 @@ import (
 // should fail loudly instead of committing a half-empty board.
 const minSuccessRatio = 0.5
 
-func main() { os.Exit(run()) }
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-func run() int {
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	var (
-		dataDir    = flag.String("data", "./data", "directory for generated JSON")
-		catalogDir = flag.String("catalog", "./catalog", "directory holding the game catalog")
-		useFake    = flag.Bool("fake", false, "generate deterministic sample data instead of calling an API")
-		platforms  = flag.String("platforms", "", "comma-separated platforms to collect (default: all)")
-		callBudget = flag.Int("budget", 2000, "maximum upstream API calls for this run (0 = unlimited)")
-		backfill   = flag.Int("backfill", 60, "days of synthetic history to seed for newly tracked games (fake only)")
-		audit      = flag.Bool("audit", false, "print per-listing classification decisions and exit")
-		catOnly    = flag.Bool("catalog-only", false, "rewrite catalog.json from the YAML without pricing anything, then exit")
-		rawDir     = flag.String("raw-dir", "", "write one compressed file with every listing the run saw, for replay (empty = off)")
-		verbose    = flag.Bool("v", false, "verbose logging")
-		timeout    = flag.Duration("timeout", 30*time.Minute, "overall run timeout")
+		dataDir    = fs.String("data", "./data", "directory for generated JSON")
+		catalogDir = fs.String("catalog", "./catalog", "directory holding the game catalog")
+		useFake    = fs.Bool("fake", false, "generate deterministic sample data instead of calling an API")
+		platforms  = fs.String("platforms", "", "comma-separated platforms to collect (default: all)")
+		callBudget = fs.Int("budget", 2000, "maximum upstream API calls for this run (0 = unlimited)")
+		backfill   = fs.Int("backfill", 60, "days of synthetic history to seed for newly tracked games (fake only)")
+		audit      = fs.Bool("audit", false, "print per-listing classification decisions and exit")
+		catOnly    = fs.Bool("catalog-only", false, "rewrite catalog.json from the YAML without pricing anything, then exit")
+		rawDir     = fs.String("raw-dir", "", "write one compressed file with every listing the run saw, for replay (empty = off)")
+		verbose    = fs.Bool("v", false, "verbose logging")
+		timeout    = fs.Duration("timeout", 30*time.Minute, "overall run timeout")
 	)
-	flag.Parse()
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 
 	level := slog.LevelInfo
 	if *verbose {
 		level = slog.LevelDebug
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -87,7 +91,7 @@ func run() int {
 	}
 
 	if *audit {
-		if err := runAudit(ctx, p, *catalogDir, selected); err != nil {
+		if err := runAudit(ctx, p, *catalogDir, selected, stdout); err != nil {
 			log.Error("audit failed", slog.String("err", err.Error()))
 			return 1
 		}
@@ -97,7 +101,7 @@ func run() int {
 	limit := *callBudget
 	if qr, ok := p.(quotaReader); ok {
 		var proceed bool
-		if limit, proceed = checkQuota(ctx, log, qr, *catalogDir, selected, limit); !proceed {
+		if limit, proceed = checkQuota(ctx, log, stdout, qr, *catalogDir, selected, limit); !proceed {
 			return 0
 		}
 	}
@@ -114,6 +118,7 @@ func run() int {
 		RawDir:       *rawDir,
 		Mirror:       store,
 		Counter:      counterOf(store),
+		Library:      libraryOf(store),
 		FX:           selectFX(*useFake),
 	})
 	if err != nil {
@@ -153,7 +158,7 @@ type quotaReader interface {
 // is left, and skipped when that could not price half the catalog: the boards
 // keep their last prices and the next run after the reset collects. An
 // unreadable quota is not a reason to stop collecting.
-func checkQuota(ctx context.Context, log *slog.Logger, qr quotaReader, catalogDir string, selected []catalog.Platform, limit int) (int, bool) {
+func checkQuota(ctx context.Context, log *slog.Logger, stdout io.Writer, qr quotaReader, catalogDir string, selected []catalog.Platform, limit int) (int, bool) {
 	games, err := catalog.Load(catalogDir)
 	if err != nil {
 		// The pipeline reports a broken catalog properly.
@@ -179,7 +184,7 @@ func checkQuota(ctx context.Context, log *slog.Logger, qr quotaReader, catalogDi
 		log.Warn("the API quota left cannot price half the catalog; skipping this run",
 			slog.Int("remaining", q.Remaining), slog.Int("games", need), slog.String("reset", reset))
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			fmt.Printf("::warning title=eBay quota too low::%d of the %d daily calls are left and a full run needs %d; the boards keep their last prices until the allowance resets at %s.\n",
+			fmt.Fprintf(stdout, "::warning title=eBay quota too low::%d of the %d daily calls are left and a full run needs %d; the boards keep their last prices until the allowance resets at %s.\n",
 				q.Remaining, q.Limit, need, reset)
 		}
 		return 0, false
@@ -258,6 +263,14 @@ func counterOf(w mirror.Writer) mirror.Counter {
 	return c
 }
 
+// libraryOf reads the library games people keep through the same store,
+// when it can; without one the shelved library games the last run carried
+// stay.
+func libraryOf(w mirror.Writer) pipeline.LibraryReader {
+	l, _ := w.(pipeline.LibraryReader)
+	return l
+}
+
 func parsePlatforms(s string) ([]catalog.Platform, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
@@ -275,7 +288,7 @@ func parsePlatforms(s string) ([]catalog.Platform, error) {
 
 // runAudit prints how each live listing was bucketed, which is how catalog
 // query hints get tuned.
-func runAudit(ctx context.Context, p provider.Provider, catalogDir string, selected []catalog.Platform) error {
+func runAudit(ctx context.Context, p provider.Provider, catalogDir string, selected []catalog.Platform, stdout io.Writer) error {
 	auditor, ok := p.(interface {
 		Audit(context.Context, catalog.Game, io.Writer) error
 	})
@@ -292,8 +305,8 @@ func runAudit(ctx context.Context, p provider.Provider, catalogDir string, selec
 		})
 	}
 	for _, g := range games {
-		if err := auditor.Audit(ctx, g, os.Stdout); err != nil {
-			fmt.Fprintf(os.Stdout, "%s: ERROR %v\n", g.ID, err)
+		if err := auditor.Audit(ctx, g, stdout); err != nil {
+			fmt.Fprintf(stdout, "%s: ERROR %v\n", g.ID, err)
 		}
 	}
 	return nil

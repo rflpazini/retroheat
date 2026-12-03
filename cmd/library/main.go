@@ -1,0 +1,250 @@
+// Command library builds the game library, the identification layer behind
+// the site's scanner, from the release records the crawler collected
+// (Redump, VGCollect, the Media Arts Database, No-Intro and Redump DATs), the
+// curated catalog and the scan job's finds (data/scanned.json), and with
+// -push stores it in the database: every game, and every code with the game
+// it names and who said so. The database is the only place barcodes live;
+// this command writes no file, and what it prints is counts, never a code.
+//
+// A push never takes a code the database already has from the catalog, a
+// scan or a checked report: those are read first (SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY, the service role) and win. Without -push, or
+// with -dry-run, nothing is written.
+//
+// -compare checks the library against the codes the catalog already knows.
+// It rebuilds the library without them, so a code can reach a catalog game
+// only through the library's titles, and says how many land on the same game.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
+	"github.com/rflpazini/retroheat/internal/mirror"
+	"github.com/rflpazini/retroheat/internal/scanned"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("library", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var (
+		recordsDir = fs.String("records", defaultRecords(), "directory of <source>-<platform>.jsonl records from the crawler")
+		catalogDir = fs.String("catalog", "./catalog", "directory holding the curated catalog")
+		dataDir    = fs.String("data", "./data", "directory holding scanned.json, the scan job's finds")
+		compare    = fs.Bool("compare", false, "check the library against the codes the catalog knows")
+		push       = fs.Bool("push", false, "write the games and codes to the database")
+		dryRun     = fs.Bool("dry-run", false, "with -push, read the database but write nothing")
+	)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	fail := func(code int, what string, err error) int {
+		fmt.Fprintf(stderr, "library: %s: %s\n", what, library.Redact(err.Error()))
+		return code
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	curated, err := catalog.Load(*catalogDir)
+	if err == nil {
+		err = catalog.Validate(curated)
+	}
+	if err != nil {
+		return fail(2, "catalog", err)
+	}
+	store, err := scanned.Read(*dataDir)
+	if err != nil {
+		return fail(2, "scanned.json", err)
+	}
+	merged := scanned.Merge(curated, store)
+	records, bad, err := library.ReadRecords(*recordsDir)
+	if err != nil {
+		return fail(2, "records", err)
+	}
+
+	var db *mirror.Supabase
+	if url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); url != "" && key != "" {
+		db = mirror.NewSupabase(url, key)
+	} else if *push {
+		fmt.Fprintln(stderr, "library: -push needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
+		return 2
+	}
+	owned := map[string]string{}
+	if db != nil {
+		rows, err := db.LibraryCodesFrom(ctx, library.SourceCatalog, library.SourceScan, library.SourceReport)
+		if err != nil {
+			return fail(1, "read the database's codes", err)
+		}
+		for _, r := range rows {
+			owned[r.Code] = r.GameID
+		}
+	}
+
+	now := time.Now().UTC()
+	games := library.WithOwned(merged, owned)
+	res := library.Build(records, games, now.Format(time.DateOnly))
+	report(stdout, res, bad)
+	if *compare {
+		blind := library.Build(records, withoutBarcodes(merged), now.Format(time.DateOnly))
+		for _, line := range compareCodes(known(games, owned), blind, merged) {
+			fmt.Fprintln(stdout, line)
+		}
+	}
+
+	p := library.Rows(curated, merged, res, owned, now.Format(time.RFC3339))
+	write := *push && !*dryRun
+	verb := "would push"
+	if write {
+		if err := db.UpsertLibraryGames(ctx, p.Games); err != nil {
+			return fail(1, "write the games", err)
+		}
+		if err := db.UpsertLibraryCodes(ctx, p.Codes); err != nil {
+			return fail(1, "write the codes", err)
+		}
+		verb = "pushed"
+	}
+	pushed(stdout, verb, p)
+	if !write {
+		fmt.Fprintln(stdout, "dry run: nothing written (-push writes to the database)")
+	}
+	return 0
+}
+
+func defaultRecords() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "records"
+	}
+	return filepath.Join(home, ".iclaude", "retroheat-library", "records")
+}
+
+func report(w io.Writer, res library.Result, bad int) {
+	fmt.Fprintln(w, "platform  games  releases  codes  with code  matched  conflicts")
+	var total library.Stats
+	for _, s := range res.Stats {
+		fmt.Fprintln(w, statsLine(string(s.Platform), s))
+		total.Games += s.Games
+		total.Releases += s.Releases
+		total.Codes += s.Codes
+		total.WithCode += s.WithCode
+		total.Matched += s.Matched
+		total.Conflicts += s.Conflicts
+	}
+	fmt.Fprintln(w, statsLine("total", total))
+	fmt.Fprintf(w, "skipped %d records that are not a game or cannot be placed; %d unreadable lines\n", res.Skipped, bad)
+	fmt.Fprintf(w, "%d codes dropped because two games claimed them\n", len(res.Conflicts))
+}
+
+func statsLine(name string, s library.Stats) string {
+	return fmt.Sprintf("%-8s  %5d  %8d  %5d  %9d  %7d  %9d", name, s.Games, s.Releases, s.Codes, s.WithCode, s.Matched, s.Conflicts)
+}
+
+// pushed says what a push wrote, or would write, by count.
+func pushed(w io.Writer, verb string, p library.Push) {
+	inCatalog := 0
+	for _, g := range p.Games {
+		if g.InCatalog {
+			inCatalog++
+		}
+	}
+	by := p.BySource()
+	var parts []string
+	for _, s := range library.CodeSources {
+		if by[s] > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", s, by[s]))
+		}
+	}
+	fmt.Fprintf(w, "%s %d games (%d in the catalog) and %d codes: %s\n", verb, len(p.Games), inCatalog, len(p.Codes), strings.Join(parts, ", "))
+	if p.Owned > 0 || p.Waiting > 0 {
+		fmt.Fprintf(w, "%d left to the database's own; %d waiting for their platform\n", p.Owned, p.Waiting)
+	}
+}
+
+func withoutBarcodes(games []catalog.Game) []catalog.Game {
+	out := slices.Clone(games)
+	for i := range out {
+		out[i].Barcodes = nil
+	}
+	return out
+}
+
+// known is every code the catalog knows and the game it names: its own,
+// the scan job's and the database's.
+func known(games []catalog.Game, owned map[string]string) map[string]string {
+	out := map[string]string{}
+	for code, id := range owned {
+		out[code] = id
+	}
+	for _, g := range games {
+		for _, bc := range g.Barcodes {
+			if code, ok := catalog.NormalizeGTIN(bc.Code); ok {
+				out[code] = g.ID
+			}
+		}
+	}
+	return out
+}
+
+// compareCodes says, for every code the catalog knows, whether the sources
+// know it and whether the library puts it on the same game. Counts only.
+func compareCodes(known map[string]string, blind library.Result, games []catalog.Game) []string {
+	where := map[string]string{}
+	for _, f := range blind.Files {
+		for _, g := range f.Games {
+			for _, r := range g.Releases {
+				for _, c := range r.Codes {
+					where[c] = g.ID
+				}
+			}
+		}
+	}
+	dropped := map[string]bool{}
+	for _, c := range blind.Conflicts {
+		dropped[c.Code] = true
+	}
+	tracked := map[string]bool{}
+	for _, g := range games {
+		tracked[g.ID] = true
+	}
+	var has, same, other, untracked, conflict int
+	for code, want := range known {
+		got, ok := where[code]
+		switch {
+		case dropped[code]:
+			has++
+			conflict++
+		case !ok:
+		case got == want:
+			has++
+			same++
+		case tracked[got]:
+			has++
+			other++
+		default:
+			has++
+			untracked++
+		}
+	}
+	pct := 0.0
+	if len(known) > 0 {
+		pct = 100 * float64(has) / float64(len(known))
+	}
+	return []string{
+		fmt.Sprintf("compare: %d codes the catalog knows; the library has %d (%.1f%%)", len(known), has, pct),
+		fmt.Sprintf("  same game %d, another game %d, a game the catalog does not track %d, dropped as a conflict %d", same, other, untracked, conflict),
+	}
+}

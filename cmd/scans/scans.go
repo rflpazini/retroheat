@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
 	"github.com/rflpazini/retroheat/internal/provider"
 	"github.com/rflpazini/retroheat/internal/provider/ebay"
 	"github.com/rflpazini/retroheat/internal/scanned"
@@ -49,6 +48,9 @@ func queue(asked []string, games []catalog.Game, store scanned.File, now time.Ti
 	}
 	return out
 }
+
+// fromTheLibrary marks an outcome the library answered.
+const fromTheLibrary = "library"
 
 // outcome is what one lookup did to the store, for the run's summary.
 type outcome struct {
@@ -120,26 +122,11 @@ func apply(store *scanned.File, games []catalog.Game, res ebay.Resolution, today
 		Region:   res.Region,
 		Variant:  res.Variant,
 		Year:     res.Year,
-		Query:    res.Name + " " + platformWords[res.Platform],
+		Query:    res.Name + " " + res.Platform.SearchWords(),
 		GTIN:     res.Code,
 	})
 	store.Codes[res.Code] = scanned.Code{Status: scanned.Added, GameID: id, EPID: res.EPID, Product: res.ProductTitle, Checked: today}
 	return outcome{Code: res.Code, Status: scanned.Added, GameID: id}
-}
-
-// platformWords names each console in every spelling sellers use, as
-// catalog/SCHEMA.md asks of every query.
-var platformWords = map[catalog.Platform]string{
-	catalog.PS2:       `(ps2, "playstation 2")`,
-	catalog.PS3:       `(ps3, "playstation 3")`,
-	catalog.GameCube:  `(gamecube, "game cube")`,
-	catalog.PSP:       `(psp, "playstation portable")`,
-	catalog.Vita:      `(vita, psvita)`,
-	catalog.N64:       `(n64, "nintendo 64")`,
-	catalog.Dreamcast: `dreamcast`,
-	catalog.GB:        `(gameboy, "game boy")`,
-	catalog.GBC:       `(gbc, "game boy color", "gameboy color")`,
-	catalog.GBA:       `(gba, "game boy advance", "gameboy advance")`,
 }
 
 // newID is the catalog's slug for a scanned game: its name and platform, the
@@ -163,39 +150,13 @@ func newID(res ebay.Resolution, taken map[string]bool) string {
 	}
 }
 
-// accents folds the accented letters game titles use ("Pokémon", "Ōkami")
-// to the ASCII a catalog id is written in. Anything else outside ASCII is
-// dropped, which a hyphen then covers.
-var accents = strings.NewReplacer(
-	"á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a", "å", "a", "ā", "a",
-	"é", "e", "è", "e", "ê", "e", "ë", "e", "ē", "e",
-	"í", "i", "ì", "i", "î", "i", "ï", "i", "ī", "i",
-	"ó", "o", "ò", "o", "ô", "o", "õ", "o", "ö", "o", "ō", "o", "ø", "o",
-	"ú", "u", "ù", "u", "û", "u", "ü", "u", "ū", "u",
-	"ç", "c", "ñ", "n", "ß", "ss",
-)
-
-// slug writes a title the way catalog ids are written: lowercase ASCII
-// words joined by hyphens, accents dropped and "&" spelled out.
+// slug is the catalog's id rule for a title (library.Slug), with a
+// placeholder for a title that has no Latin letters to write one from.
 func slug(s string) string {
-	s = accents.Replace(strings.ReplaceAll(strings.ToLower(s), "&", " and "))
-	var b strings.Builder
-	dash := false
-	for _, r := range s {
-		switch {
-		case r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)):
-			b.WriteRune(r)
-			dash = false
-		case !dash && b.Len() > 0:
-			b.WriteByte('-')
-			dash = true
-		}
+	if out := library.Slug(s); out != "" {
+		return out
 	}
-	out := strings.Trim(b.String(), "-")
-	if out == "" {
-		return "game"
-	}
-	return out
+	return "game"
 }
 
 func fold(s string) string { return slug(s) }
@@ -241,29 +202,83 @@ func cmpErr(a, b error) error {
 	return b
 }
 
-// summary is one line per outcome, sorted by code, then the totals.
+// summary counts what the run did. It names no code: the job's output is
+// public, and barcodes live only in the database.
 func summary(done []outcome, waiting int) []string {
-	lines := make([]string, 0, len(done)+1)
 	counts := map[scanned.Status]int{}
-	sorted := slices.Clone(done)
-	slices.SortFunc(sorted, func(a, b outcome) int { return strings.Compare(a.Code, b.Code) })
-	for _, o := range sorted {
+	inLibrary := 0
+	for _, o := range done {
 		counts[o.Status]++
-		switch o.Status {
-		case scanned.Matched, scanned.Added:
-			lines = append(lines, fmt.Sprintf("%s %s → %s", o.Code, o.Status, o.GameID))
-		default:
-			lines = append(lines, fmt.Sprintf("%s %s: %s", o.Code, cmpStatus(o.Status), o.Note))
+		if o.Note == fromTheLibrary {
+			inLibrary++
 		}
 	}
-	lines = append(lines, fmt.Sprintf("looked up %d: %d matched, %d added, %d unresolved; %d still queued",
-		len(done), counts[scanned.Matched], counts[scanned.Added], counts[scanned.Unresolved], waiting))
+	free := ""
+	if inLibrary > 0 {
+		free = fmt.Sprintf(" (%d in the library, no call)", inLibrary)
+	}
+	lines := []string{fmt.Sprintf("looked up %d%s: %d matched, %d added, %d unresolved; %d still queued",
+		len(done), free, counts[scanned.Matched], counts[scanned.Added], counts[scanned.Unresolved], waiting)}
+	if n := counts[""]; n > 0 {
+		lines = append(lines, fmt.Sprintf("%d codes eBay did not answer; asked again next run", n))
+	}
 	return lines
 }
 
-func cmpStatus(s scanned.Status) string {
-	if s == "" {
-		return "skipped"
+// fromDatabase settles the codes the library knows, at no call: a box of a
+// game the catalog (or the scan job) has is matched to it, and one of a game
+// only the library has is found as that game. Neither is written to
+// scanned.json, which the site publishes: the answer is already in the
+// database. The rest go on to eBay, in order.
+func fromDatabase(hits []library.CodeRow, games []catalog.Game, codes []string) (done []outcome, rest []string) {
+	known := make(map[string]string, len(hits))
+	for _, h := range hits {
+		known[h.Code] = h.GameID
 	}
-	return string(s)
+	tracked := make(map[string]bool, len(games))
+	for _, g := range games {
+		tracked[g.ID] = true
+	}
+	for _, code := range codes {
+		id, ok := known[code]
+		if !ok {
+			rest = append(rest, code)
+			continue
+		}
+		status := scanned.Added
+		if tracked[id] {
+			status = scanned.Matched
+		}
+		done = append(done, outcome{Code: code, Status: status, GameID: id, Note: fromTheLibrary})
+	}
+	return done, rest
+}
+
+// toDatabase is what eBay taught, as the library's rows: each game a placed
+// code names (games is the catalog with the scan job's games), then the code,
+// from a scan.
+func toDatabase(looked []outcome, games []catalog.Game, store scanned.File, now string) ([]library.GameRow, []library.CodeRow) {
+	byID := make(map[string]catalog.Game, len(games))
+	for _, g := range games {
+		byID[g.ID] = g
+	}
+	var gameRows []library.GameRow
+	var codeRows []library.CodeRow
+	written := map[string]bool{}
+	for _, o := range looked {
+		g, ok := byID[o.GameID]
+		if (o.Status != scanned.Matched && o.Status != scanned.Added) || !ok {
+			continue
+		}
+		if !written[g.ID] {
+			gameRows = append(gameRows, library.CatalogRow(g, now))
+			written[g.ID] = true
+		}
+		row := library.CodeRow{Code: o.Code, GameID: g.ID, Source: library.SourceScan, UpdatedAt: now}
+		if v := store.Codes[o.Code].Variant; v != "" && v != catalog.VariantNone {
+			row.Variant = &v
+		}
+		codeRows = append(codeRows, row)
+	}
+	return gameRows, codeRows
 }

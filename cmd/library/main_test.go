@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// The codes here are made up: 20… is the range shops number their own goods
+// with, never printed on a retail box.
+const catalogYAML = `platform: ps2
+games:
+  - id: spider-man-web-of-shadows-ps2
+    title: "Spider-Man: Web of Shadows"
+    info: {year: 2008}
+    ebay: {query: "Spider-Man Web of Shadows PS2"}
+    barcodes:
+      - {code: "2000000000022"}
+  - id: silent-hill-2-ps2
+    title: "Silent Hill 2"
+    variant: black-label
+    ebay: {query: "Silent Hill 2 PS2"}
+    barcodes:
+      - {code: "2000000000039"}
+  - id: silent-hill-3-ps2
+    title: "Silent Hill 3"
+    ebay: {query: "Silent Hill 3 PS2"}
+    barcodes:
+      - {code: "2000000000046"}
+`
+
+// Shaped like the contract's example and the source samples.
+const redumpPS2 = `{"source":"redump","source_id":"27330","url":"http://redump.org/disc/27330/","platform":"ps2","region":"NTSC-U","region_raw":"USA","title":"Spider-Man: Web of Shadows - Amazing Allies Edition","serial":"SLUS-21822","codes":["2000000000015"],"codes_raw":["2 00000 00001 5"],"kind":"game","disc":"1/1"}
+{"source":"redump","source_id":"2","platform":"ps2","region":"NTSC-U","title":"Silent Hill 2","serial":"SLUS-20228","codes":["2000000000039"],"kind":"game"}
+{"source":"redump","source_id":"3","platform":"ps2","region":"NTSC-U","title":"Silent Hill 3","serial":"SLUS-20622","codes":["2000000000046","2000000000039"],"kind":"game"}
+{"source":"redump","source_id":"4","platform":"ps2","region":"NTSC-U","title":"Star Wars: The Clone Wars","serial":"SLUS-20510","codes":["2000000000053"],"kind":"game"}
+{"source":"redump","source_id":"5","platform":"ps2","region":"NTSC-U","title":"Memory Manager Plus","kind":"app"}
+`
+
+const vgcollectPS2 = `{"source":"vgcollect","source_id":"26393","platform":"ps2","region":"NTSC-U","title":"Spider-Man: Web of Shadows","serial":"SLUS-21822","codes":["2000000000015"],"kind":"game"}
+{"source":"vgcollect","source_id":"9","platform":"ps2","region":"NTSC-J","title":"Okage","codes":["2000000000060"],"kind":"game"}
+`
+
+// The scan job matched one box to Silent Hill 3.
+const scannedJSON = `{"schema":1,"as_of":"2026-12-02","games":[],"codes":{"2000000000077":{"status":"matched","game_id":"silent-hill-3-ps2","checked":"2026-12-02"}}}`
+
+func setup(t *testing.T) (catalogDir, recordsDir, dataDir string) {
+	t.Helper()
+	catalogDir, recordsDir, dataDir = t.TempDir(), t.TempDir(), t.TempDir()
+	write(t, filepath.Join(catalogDir, "ps2.yaml"), catalogYAML)
+	write(t, filepath.Join(recordsDir, "redump-ps2.jsonl"), redumpPS2)
+	write(t, filepath.Join(recordsDir, "vgcollect-ps2.jsonl"), vgcollectPS2)
+	write(t, filepath.Join(dataDir, "scanned.json"), scannedJSON)
+	return catalogDir, recordsDir, dataDir
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// aCode is any run of digits as long as a barcode.
+var aCode = regexp.MustCompile(`\d{12,14}`)
+
+// noCodes fails when output names a barcode: they live only in the database,
+// and this output lands in logs anyone can read.
+func noCodes(t *testing.T, outputs ...string) {
+	t.Helper()
+	for _, out := range outputs {
+		if c := aCode.FindString(out); c != "" {
+			t.Errorf("output names a code (%s):\n%s", c, out)
+		}
+	}
+}
+
+func noDatabase(t *testing.T) {
+	t.Helper()
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+}
+
+func TestRunBuildsTheLibraryAndReportsCountsOnly(t *testing.T) {
+	noDatabase(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"platform  games  releases  codes  with code  matched  conflicts",
+		"ps2           5         5      5          5        3          1",
+		"skipped 1 records that are not a game or cannot be placed; 0 unreadable lines",
+		"1 codes dropped because two games claimed them",
+		// 3 catalog games and 2 of the library's; the catalog's 3 codes, the
+		// scan's 1 and the library's 3.
+		"would push 5 games (3 in the catalog) and 7 codes: catalog 3, scan 1, redump 2, vgcollect 1",
+		"dry run: nothing written (-push writes to the database)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// The accuracy check: the library is rebuilt without the catalog's own
+// codes, so a code can reach a catalog game only through its title, and each
+// of those codes is compared with where the library puts it.
+func TestRunCompareChecksTheLibraryAgainstTheCatalogsCodes(t *testing.T) {
+	noDatabase(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-compare"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	for _, want := range []string{
+		"compare: 4 codes the catalog knows; the library has 2 (50.0%)",
+		"same game 1, another game 0, a game the catalog does not track 0, dropped as a conflict 1",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("compare lacks %q:\n%s", want, stdout.String())
+		}
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// fakeDB is the library's tables behind PostgREST, as far as a push uses
+// them: it answers reads of the owned codes and records every write.
+type fakeDB struct {
+	mu     sync.Mutex
+	owned  string // the JSON rows a read of owned codes answers
+	writes []string
+	games  []map[string]any
+	codes  []map[string]any
+	fail   int
+}
+
+func (f *fakeDB) serve(t *testing.T) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer service-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		table := strings.TrimPrefix(r.URL.Path, "/rest/v1/")
+		if r.Method == http.MethodGet {
+			if table != "library_codes" || r.URL.Query().Get("source") != "in.(catalog,scan,report)" {
+				t.Errorf("unexpected read %s", r.URL)
+			}
+			if r.URL.Query().Get("offset") == "0" {
+				fmt.Fprint(w, f.owned)
+				return
+			}
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		f.writes = append(f.writes, table)
+		if f.fail != 0 && table == "library_codes" {
+			w.WriteHeader(f.fail)
+			fmt.Fprint(w, `{"message":"insert or update on table \"library_codes\" violates foreign key constraint","details":"Key (code)=(2000000000015) is not present."}`)
+			return
+		}
+		var rows []map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&rows); err != nil {
+			t.Error(err)
+		}
+		if table == "library_games" {
+			f.games = append(f.games, rows...)
+		} else {
+			f.codes = append(f.codes, rows...)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("SUPABASE_URL", srv.URL)
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+}
+
+// The database already gives Okage's box to another game by a scan.
+const ownedCodes = `[{"code":"2000000000060","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-01T00:00:00Z"}]`
+
+func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
+	db := &fakeDB{owned: ownedCodes}
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if strings.Join(db.writes, ",") != "library_games,library_codes" {
+		t.Errorf("writes = %v, want the games before the codes", db.writes)
+	}
+	codes := map[string]map[string]any{}
+	for _, c := range db.codes {
+		codes[c["code"].(string)] = c
+	}
+	// The contract's case: Redump's disc names the catalog's game, with the
+	// serial and region on its box.
+	if c := codes["2000000000015"]; c == nil || c["game_id"] != "spider-man-web-of-shadows-ps2" || c["source"] != "redump" || c["serial"] != "SLUS-21822" || c["region"] != "NTSC-U" {
+		t.Errorf("the Redump disc = %v", c)
+	}
+	if c := codes["2000000000022"]; c == nil || c["source"] != "catalog" {
+		t.Errorf("the catalog's code = %v", c)
+	}
+	if c := codes["2000000000077"]; c == nil || c["source"] != "scan" || c["game_id"] != "silent-hill-3-ps2" {
+		t.Errorf("the scan's code = %v", c)
+	}
+	if _, taken := codes["2000000000060"]; taken {
+		t.Error("the push took a code the database gives another game")
+	}
+	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 6 codes") || !strings.Contains(stdout.String(), "1 left to the database's own") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+func TestRunPushDryRunReadsButWritesNothing(t *testing.T) {
+	db := &fakeDB{owned: ownedCodes}
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push", "-dry-run"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if len(db.writes) != 0 {
+		t.Errorf("a dry run wrote %v", db.writes)
+	}
+	if !strings.Contains(stdout.String(), "would push 5 games (3 in the catalog) and 6 codes") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+}
+
+// A failure says what failed without the codes the database quoted.
+func TestRunPushReportsAFailureWithoutItsCodes(t *testing.T) {
+	db := &fakeDB{owned: `[]`, fail: http.StatusConflict}
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "409") {
+		t.Errorf("stderr = %s", stderr.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+func TestRunFailsCleanly(t *testing.T) {
+	noDatabase(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	badCatalog, badData := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(badCatalog, "ps2.yaml"), "platform: ps2\ngames:\n  - id: Bad\n")
+	write(t, filepath.Join(badData, "scanned.json"), "{")
+	cases := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"unknown flag", []string{"-nope"}, 2},
+		{"missing records", []string{"-records", filepath.Join(recordsDir, "absent"), "-catalog", catalogDir, "-data", dataDir}, 2},
+		{"broken catalog", []string{"-records", recordsDir, "-catalog", badCatalog, "-data", dataDir}, 2},
+		{"missing catalog", []string{"-records", recordsDir, "-catalog", filepath.Join(catalogDir, "absent"), "-data", dataDir}, 2},
+		{"broken scanned.json", []string{"-records", recordsDir, "-catalog", catalogDir, "-data", badData}, 2},
+		{"push without the database", []string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(c.args, &stdout, &stderr); got != c.want {
+				t.Errorf("exit %d, want %d; stderr: %s", got, c.want, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunStopsWhenTheOwnedCodesCannotBeRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("SUPABASE_URL", srv.URL)
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 1 {
+		t.Errorf("exit %d, want 1: %s", code, stderr.String())
+	}
+}
