@@ -40,7 +40,7 @@ runs exactly what CI runs with no separate install.
 | `internal/replay` | Rebuilds history from archived listings under the current rules |
 | `internal/dataguard` | Compares two data trees and reports anything the newer one lost |
 | `internal/mirror` | The Supabase copy of the history: push after each run, pull to restore; reads the barcode queues |
-| `internal/scanned` | `data/scanned.json`: what scanned barcodes turned out to be, merged into the catalog |
+| `internal/scanned` | `data/scanned.json`: the games scanned boxes turned out to be that the catalog lacks, merged into it as shelf-only entries; no barcode |
 | `internal/library` | The game library: release records grouped into games, matched to the catalog, as the rows `cmd/library -push` stores (barcodes live only in the database) |
 | `internal/fx` | The day's dollar in reais (PTAX) for `meta.json` |
 
