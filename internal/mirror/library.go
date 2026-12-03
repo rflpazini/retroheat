@@ -99,12 +99,13 @@ func (s *Supabase) LibraryCodesOf(ctx context.Context, ids []string) ([]library.
 	return all, nil
 }
 
-// heldTables name a game someone holds: a copy on a shelf (sold or not), a
-// saved game, a barcode report.
-var heldTables = []string{"collection_items", "saved_games", "barcode_reports"}
+// heldTables name a game something holds: a copy on a shelf (sold or not),
+// a saved game, a barcode report, a price point of its history.
+var heldTables = []string{"collection_items", "saved_games", "barcode_reports", "price_points"}
 
-// HeldGames returns which of ids a shelf, a saved list or a barcode report
-// names, read with the service role, which sees every person's rows.
+// HeldGames returns which of ids a shelf, a saved list, a barcode report or
+// a price history names, read with the service role, which sees every
+// person's rows.
 func (s *Supabase) HeldGames(ctx context.Context, ids []string) (map[string]bool, error) {
 	type ref struct {
 		GameID string `json:"game_id"`

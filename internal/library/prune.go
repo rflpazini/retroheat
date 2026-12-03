@@ -9,7 +9,8 @@ type Prune struct {
 	// Waiting: rows on a platform the catalog does not have yet, which a
 	// build does not push.
 	Waiting int
-	// Held: rows a shelf, a saved list or a barcode report names.
+	// Held: rows a shelf, a saved list, a barcode report or a price history
+	// names.
 	Held int
 	// Coded: rows a code still names once the push has written its codes.
 	Coded int
@@ -19,7 +20,7 @@ type Prune struct {
 // those nobody needs and those kept. codes are the database's code rows
 // naming them; pushing the codes the push writes, which move a code to the
 // game the push gives it; held the ids people's shelves, saved lists and
-// reports name. Every row in left is counted once.
+// reports name, or that have price history. Every row in left is counted once.
 func PlanPrune(left []string, prev []GameRow, codes, pushing []CodeRow, held map[string]bool) Prune {
 	rows := make(map[string]GameRow, len(prev))
 	for _, g := range prev {

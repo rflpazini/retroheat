@@ -35,7 +35,7 @@ type fakeLibrary struct {
 // files their rows under a made-up key and sorts them by game.
 var primaryKey = map[string]string{
 	"library_games": "id", "library_codes": "code", "barcode_misses": "code",
-	"collection_items": "game_id", "saved_games": "game_id", "barcode_reports": "game_id",
+	"collection_items": "game_id", "saved_games": "game_id", "barcode_reports": "game_id", "price_points": "game_id",
 }
 
 func newFakeLibrary(t *testing.T) (*fakeLibrary, *mirror.Supabase) {
@@ -323,8 +323,8 @@ func (f *fakeLibrary) seed(table string, rows ...map[string]any) {
 }
 
 // A prune reads the codes that still name the games it may delete, and
-// whether anyone holds them: on a shelf (sold or not), in a saved list or in
-// a barcode report. Ids nobody names are simply absent.
+// whether anything holds them: a shelf (sold or not), a saved list, a
+// barcode report, or price history. Ids nothing names are simply absent.
 func TestLibraryReadsWhatNamesAGame(t *testing.T) {
 	t.Parallel()
 	f, s := newFakeLibrary(t)
@@ -346,15 +346,16 @@ func TestLibraryReadsWhatNamesAGame(t *testing.T) {
 	f.seed("collection_items", map[string]any{"user_id": "u1", "game_id": "okage-shadow-king-ps2", "sold_on": "2026-11-01"})
 	f.seed("saved_games", map[string]any{"user_id": "u2", "game_id": "a-korean-game-ps2"}, map[string]any{"user_id": "u3", "game_id": "a-korean-game-ps2"})
 	f.seed("barcode_reports", map[string]any{"user_id": "u4", "game_id": "spider-man-web-of-shadows-ps2"}, map[string]any{"user_id": "u4", "game_id": "not-asked-ps2"})
-	held, err := s.HeldGames(ctx, []string{"okage-shadow-king-ps2", "a-korean-game-ps2", "spider-man-web-of-shadows-ps2", "nobodys-ps2"})
+	f.seed("price_points", map[string]any{"game_id": "priced-once-ps2", "d": "2026-11-01"}, map[string]any{"game_id": "priced-once-ps2", "d": "2026-11-02"})
+	held, err := s.HeldGames(ctx, []string{"okage-shadow-king-ps2", "a-korean-game-ps2", "spider-man-web-of-shadows-ps2", "priced-once-ps2", "nobodys-ps2"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"okage-shadow-king-ps2": true, "a-korean-game-ps2": true, "spider-man-web-of-shadows-ps2": true}; !maps.Equal(held, want) {
+	if want := map[string]bool{"okage-shadow-king-ps2": true, "a-korean-game-ps2": true, "spider-man-web-of-shadows-ps2": true, "priced-once-ps2": true}; !maps.Equal(held, want) {
 		t.Errorf("HeldGames = %v, want %v", held, want)
 	}
 
-	for _, table := range []string{"library_codes", "collection_items", "saved_games", "barcode_reports"} {
+	for _, table := range []string{"library_codes", "collection_items", "saved_games", "barcode_reports", "price_points"} {
 		f.fail[table] = http.StatusInternalServerError
 		_, errCodes := s.LibraryCodesOf(ctx, []string{"okage-shadow-king-ps2"})
 		_, errHeld := s.HeldGames(ctx, []string{"okage-shadow-king-ps2"})

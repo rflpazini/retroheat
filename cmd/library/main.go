@@ -13,7 +13,8 @@
 //
 // -prune, with -push, then deletes the library rows the build left behind
 // that nobody needs: not the catalog's, on no shelf, saved list or barcode
-// report, and named by no code once the push has written its own.
+// report, without price history, and named by no code once the push has
+// written its own.
 //
 // -compare checks the library against the codes the catalog already knows.
 // It rebuilds the library without them, so a code can reach a catalog game
@@ -51,7 +52,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		compare    = fs.Bool("compare", false, "check the library against the codes the catalog knows")
 		push       = fs.Bool("push", false, "write the games and codes to the database")
 		dryRun     = fs.Bool("dry-run", false, "with -push, read the database but write nothing")
-		prune      = fs.Bool("prune", false, "with -push, delete the library games this build left behind that nobody holds and no code names")
+		prune      = fs.Bool("prune", false, "with -push, delete the library games this build left behind that nobody holds, nothing priced and no code names")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -190,7 +191,7 @@ func pruneLeftBehind(ctx context.Context, db *mirror.Supabase, left []string, pr
 	if plan.Waiting > 0 {
 		waiting = fmt.Sprintf(", %d on a platform not pushed yet", plan.Waiting)
 	}
-	fmt.Fprintf(stdout, "%s %d, %s %d held on shelves, %d named by a code, %d the catalog's%s\n",
+	fmt.Fprintf(stdout, "%s %d, %s %d held on shelves or priced, %d named by a code, %d the catalog's%s\n",
 		verb, n, keep, plan.Held, plan.Coded, plan.InCatalog, waiting)
 	return nil
 }

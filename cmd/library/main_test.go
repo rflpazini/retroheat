@@ -393,7 +393,8 @@ func TestRunPushStopsWhenItCannotReadTheGames(t *testing.T) {
 // The database's library rows: Okage's and Clone Wars' this build takes by
 // title; the rest it leaves behind. Clone Wars' old row loses its only code
 // to the game that took Clone Wars' title; another keeps a code no source
-// gives anyone now; one is on a shelf; one is the scan job's.
+// gives anyone now; one is on a shelf; one has price history; one is the
+// scan job's.
 const leftBehind = `[
 {"id":"okage-2-ps2","title":"Okage","platform":"ps2","region":"NTSC-J","year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
 {"id":"star-wars-the-clone-wars-ps2","title":"Star Wars: The Clone Wars","platform":"ps2","region":"NTSC-U","year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
@@ -401,6 +402,7 @@ const leftBehind = `[
 {"id":"gone-ps2","title":"A Game No Source Has Now","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
 {"id":"named-ps2","title":"A Game Named By A Code","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
 {"id":"shelved-ps2","title":"A Game On A Shelf","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"priced-ps2","title":"A Game Priced Once","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
 {"id":"scanned-once-ps2","title":"A Game The Scan Job Added","platform":"ps2","region":null,"year":null,"in_catalog":true,"updated_at":"2026-12-01T00:00:00Z"}]`
 
 const leftBehindCodes = `[
@@ -410,6 +412,7 @@ const leftBehindCodes = `[
 func pruneDB() *fakeDB {
 	return &fakeDB{owned: ownedCodes, existing: leftBehind, public: leftBehindCodes, held: map[string]string{
 		"collection_items": `[{"game_id":"shelved-ps2"}]`,
+		"price_points":     `[{"game_id":"priced-ps2"},{"game_id":"priced-ps2"}]`,
 	}}
 }
 
@@ -424,17 +427,17 @@ func TestRunPushPrunesWhatNobodyNeeds(t *testing.T) {
 		db.serve(t)
 		catalogDir, recordsDir, dataDir := setup(t)
 		args := []string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push", "-prune"}
-		want := "pruned 2, kept 1 held on shelves, 1 named by a code, 1 the catalog's"
+		want := "pruned 2, kept 2 held on shelves or priced, 1 named by a code, 1 the catalog's"
 		if dry {
 			args = append(args, "-dry-run")
-			want = "would prune 2, keep 1 held on shelves, 1 named by a code, 1 the catalog's"
+			want = "would prune 2, keep 2 held on shelves or priced, 1 named by a code, 1 the catalog's"
 		}
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 0 {
 			t.Fatalf("dry %v: exit %d: %s", dry, code, stderr.String())
 		}
 		out := stdout.String()
-		if !strings.Contains(out, "5 of the database's library games not in this build") || !strings.Contains(out, want) {
+		if !strings.Contains(out, "6 of the database's library games not in this build") || !strings.Contains(out, want) {
 			t.Errorf("dry %v: stdout lacks %q:\n%s", dry, want, out)
 		}
 		noCodes(t, out, stderr.String())
@@ -460,7 +463,7 @@ func TestRunPushPrunesWhatNobodyNeeds(t *testing.T) {
 // A prune that cannot read who holds a game, or the codes naming it,
 // deletes nothing; one the database refuses part way says so.
 func TestRunPruneStopsWhenItCannotReadOrDelete(t *testing.T) {
-	for _, table := range []string{"collection_items", "saved_games", "barcode_reports"} {
+	for _, table := range []string{"collection_items", "saved_games", "barcode_reports", "price_points"} {
 		db := pruneDB()
 		db.readFails = table
 		db.serve(t)
