@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { useState } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AccountProvider, useAccount } from '../lib/account'
 import type { BarcodeIndexFile } from '../lib/barcode'
 import { resetCache } from '../lib/data'
+import { today } from '../lib/day'
 import type { ScanDeps } from '../lib/scanner'
 import { fakeScanner } from '../lib/scanner-fake'
 import type { CollectionItem, ShelfBackend } from '../lib/shelf'
@@ -34,11 +35,12 @@ const index: BarcodeIndexFile = {
 }
 
 /** The repo's data, with a barcode index of its own until the collector writes one. */
-function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: boolean } = {}) {
+function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: boolean; missing?: string[] } = {}) {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
     if (rel === 'catalog.json' && opts.catalog === false) throw new TypeError('Failed to fetch')
+    if (opts.missing?.includes(rel)) return new Response('{}', { status: 404 })
     if (rel === 'barcodes.json') {
       return barcodes ? new Response(JSON.stringify(barcodes), { status: 200 }) : new Response('{}', { status: 404 })
     }
@@ -49,11 +51,11 @@ function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: 
 }
 
 /** The window as the shell opens it: only once the shelf is in, and gone again on Done. */
-function Harness({ deps }: { deps: ScanDeps }) {
+function Harness({ deps, onCode }: { deps: ScanDeps; onCode?: (code: string) => void }) {
   const account = useAccount()
   const [open, setOpen] = useState(true)
   if (account.status !== 'signed-in' || account.collection.status !== 'ready') return <p>loading</p>
-  return open ? <ScanDialog deps={deps} onClose={() => setOpen(false)} /> : <p>closed</p>
+  return open ? <ScanDialog deps={deps} onCode={onCode} onClose={() => setOpen(false)} /> : <p>closed</p>
 }
 
 function renderScanner(
@@ -61,13 +63,14 @@ function renderScanner(
   seed: { collection?: CollectionItem[] } = {},
   /** Changes the backend before the window opens, e.g. to make a write slow or fail. */
   tweak?: (backend: ShelfBackend) => void,
+  onCode?: (code: string) => void,
 ) {
   const { backend, state } = memoryBackend({ user: testUser, ...seed })
   tweak?.(backend)
   render(
     <MemoryRouter>
       <AccountProvider backend={() => Promise.resolve(backend)}>
-        <Harness deps={deps} />
+        <Harness deps={deps} onCode={onCode} />
       </AccountProvider>
     </MemoryRouter>,
   )
@@ -75,6 +78,32 @@ function renderScanner(
 }
 
 const confirmFor = (title: string) => screen.findByRole('form', { name: `Add ${title}` }, { timeout: 3000 })
+const takeOutFor = (title: string) => screen.findByRole('form', { name: `Take out ${title}` }, { timeout: 3000 })
+
+/** A Bluetooth or USB reader in keyboard mode: the digits a few milliseconds apart, then Enter, aimed at no field. */
+const readerScan = (code: string) => {
+  for (const key of [...code, 'Enter']) fireEvent.keyDown(window, { key })
+}
+
+/** A copy already on the shelf, as the store keeps it. */
+function copyOf(id: string, game_id: string, extra: Partial<CollectionItem> = {}): CollectionItem {
+  return {
+    id,
+    game_id,
+    condition: 'cib',
+    added_at: '2026-10-01T12:00:00Z',
+    paid_cents: null,
+    acquired_on: null,
+    notes: null,
+    sold_cents: null,
+    sold_on: null,
+    edition: null,
+    barcode: null,
+    region: null,
+    serial: null,
+    ...extra,
+  }
+}
 
 /** A promise the test settles by hand, for a write that is still on its way. */
 function deferred<T>() {
@@ -464,5 +493,355 @@ describe.skipIf(!present)('opening the scanner', () => {
   it('opens straight away from the home-screen shortcut', async () => {
     renderShell('/collection?scan=1')
     expect(await screen.findByRole('dialog', { name: /scan barcode/i }, { timeout: 5000 })).toBeDefined()
+  })
+})
+
+describe.skipIf(!present)('the confirm card tells you about the game', () => {
+  beforeEach(() => {
+    resetCache()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows the cover, the year, publisher and genre, and the short about with its Wikipedia credit', async () => {
+    serveData()
+    const { view, deps } = fakeScanner()
+    renderScanner(deps)
+
+    view.code = BLACK_LABEL
+    const form = await confirmFor('Silent Hill 2')
+    expect(form.querySelector('img')?.getAttribute('src')).toBe('https://upload.wikimedia.org/wikipedia/en/9/95/Silent_Hill_2.jpg')
+    expect(within(form).getByText('2001 · Konami · Survival horror')).toBeDefined()
+
+    const about = await within(form).findByText(/^Silent Hill 2 is a 2001 survival horror video game/)
+    // Clamped to a few lines, so the camera's next box is never far away;
+    // the credit sits outside the clamp, where it can always be seen.
+    expect(about.className).toContain('line-clamp-3')
+    const credit = within(form).getByRole('link', { name: 'Wikipedia, CC BY-SA' })
+    expect(credit.getAttribute('href')).toBe('https://en.wikipedia.org/wiki/Silent_Hill_2')
+    expect(about.contains(credit)).toBe(false)
+    // The facts arriving take nothing from the add: Return still adds.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Add to Shelf'))
+  })
+
+  it('shows the facts it has when the game has no page of its own to read the about from', async () => {
+    serveData(index, { missing: ['games/silent-hill-2-ps2.json'] })
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps)
+    const user = userEvent.setup()
+
+    view.code = BLACK_LABEL
+    const form = await confirmFor('Silent Hill 2')
+    expect(within(form).getByText('2001 · Konami · Survival horror')).toBeDefined()
+    await sleep(30)
+    expect(within(form).queryByRole('link', { name: 'Wikipedia, CC BY-SA' })).toBeNull()
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.copyOf('silent-hill-2-ps2')).toBeDefined())
+  })
+})
+
+describe.skipIf(!present)('scanning a box off the shelf', () => {
+  beforeEach(() => {
+    resetCache()
+    serveData()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('records a sale by default, with what it sold for and today, then waits for the next box', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, {
+      collection: [copyOf('sh2', 'silent-hill-2-ps2', { paid_cents: 1250 }), copyOf('bully', 'bully-ps2', { condition: 'loose' })],
+    })
+    const user = userEvent.setup()
+
+    const add = await screen.findByRole('button', { name: 'Add' })
+    // A box scanned is a box added until told otherwise.
+    expect(add.getAttribute('aria-pressed')).toBe('true')
+    await user.click(screen.getByRole('button', { name: 'Take Out' }))
+    expect(screen.getByRole('button', { name: 'Take Out' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('status').textContent).toMatch(/box leaving the shelf/i)
+
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    expect(within(form).getByRole('radio', { name: /Complete · NTSC-U · paid \$12\.50/ })).toHaveProperty('checked', true)
+    // The price is what a sale needs, so the field has the focus, and Return records the sale.
+    const soldFor = within(form).getByLabelText('Sold for, in dollars')
+    await waitFor(() => expect(document.activeElement).toBe(soldFor))
+    expect(within(form).getByRole('button', { name: 'Record Sale' }).getAttribute('type')).toBe('submit')
+    await user.type(soldFor, '40{Enter}')
+
+    await waitFor(() => expect(state.collection.get('sh2')?.sold_cents).toBe(4000))
+    expect(state.collection.get('sh2')).toMatchObject({ sold_on: today(), paid_cents: 1250 })
+    const session = await screen.findByRole('list', { name: /taken out this session/i })
+    expect(session.textContent).toMatch(/Silent Hill 2.*Complete.*sold for \$40\.00/)
+    // Back on the camera, with the window holding focus so a reader's next scan is caught.
+    const dialog = screen.getByRole('dialog', { name: /scan barcode/i })
+    await waitFor(() => expect(document.activeElement).toBe(dialog))
+
+    readerScan('0710425272295')
+    const next = await takeOutFor('Bully')
+    expect(within(next).getByRole('radio', { name: /Loose/ })).toBeDefined()
+  })
+
+  it('takes a copy off the shelf without a sale only once that is confirmed', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2', { paid_cents: 1250 })] })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    await user.click(within(form).getByRole('button', { name: 'Remove from Shelf…' }))
+    // Asked first: a removal keeps no record, unlike a sale.
+    expect(within(form).getByText(/without recording a sale/i)).toBeDefined()
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }))
+    expect(state.collection.get('sh2')).toBeDefined()
+
+    await user.click(within(form).getByRole('button', { name: 'Remove from Shelf…' }))
+    await user.click(within(form).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(state.collection.get('sh2')).toBeUndefined())
+    const session = await screen.findByRole('list', { name: /taken out this session/i })
+    expect(session.textContent).toMatch(/Silent Hill 2.*removed/)
+    expect(within(session).queryByRole('button', { name: /undo/i })).toBeNull()
+  })
+
+  it('says plainly when no copy of the game is on the shelf, sold ones not counting', async () => {
+    const { view, deps } = fakeScanner()
+    renderScanner(deps, {
+      collection: [copyOf('old', 'silent-hill-2-ps2', { sold_cents: 3000, sold_on: '2026-11-01' })],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    expect(form.textContent).toContain('No copy of Silent Hill 2 is on your shelf.')
+    expect(within(form).queryByRole('button', { name: 'Record Sale' })).toBeNull()
+    expect(within(form).queryByRole('button', { name: 'Remove from Shelf…' })).toBeNull()
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('OK'))
+    await user.keyboard('{Enter}')
+    await screen.findByText(/box leaving the shelf/i)
+  })
+
+  it('lists every copy with its condition, edition, region and paid, and starts on the one with this barcode', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, {
+      collection: [
+        copyOf('first', 'silent-hill-2-ps2', { paid_cents: 1000 }),
+        copyOf('reprint', 'silent-hill-2-ps2', {
+          condition: 'loose',
+          edition: 'greatest-hits',
+          region: 'PAL',
+          barcode: '0083717200505',
+          paid_cents: 500,
+        }),
+      ],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = GREATEST_HITS
+    const form = await takeOutFor('Silent Hill 2')
+    const copies = within(form).getByRole('radiogroup', { name: /copies on your shelf/i })
+    const [first, reprint] = within(copies).getAllByRole('radio')
+    expect(first.closest('label')?.textContent).toMatch(/Complete · NTSC-U · paid \$10\.00/)
+    expect(reprint.closest('label')?.textContent).toMatch(/Loose · Greatest Hits · PAL · paid \$5\.00/)
+    expect(reprint).toHaveProperty('checked', true)
+
+    // The other copy is the one that sold.
+    await user.click(first)
+    await user.type(within(form).getByLabelText('Sold for, in dollars'), '25')
+    await user.click(within(form).getByRole('button', { name: 'Record Sale' }))
+    await waitFor(() => expect(state.collection.get('first')?.sold_cents).toBe(2500))
+    expect(state.collection.get('reprint')?.sold_on).toBeNull()
+  })
+
+  it('takes a reader scan that lands in the price field for the next box, not a price', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, {
+      collection: [copyOf('sh2', 'silent-hill-2-ps2'), copyOf('bully', 'bully-ps2', { condition: 'loose' })],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    const field = within(form).getByLabelText('Sold for, in dollars')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    // A reader types into whatever has the focus; with the field focused, the next box arrives there.
+    await user.type(field, `${BULLY}{Enter}`)
+    const next = await takeOutFor('Bully')
+    expect(within(next).getByLabelText('Sold for, in dollars')).toHaveProperty('value', '')
+    expect(state.collection.get('sh2')?.sold_on).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('starts on a copy of the printing scanned when none was scanned from this barcode', async () => {
+    const { view, deps } = fakeScanner()
+    renderScanner(deps, {
+      collection: [
+        copyOf('first', 'silent-hill-2-ps2'),
+        copyOf('reprint', 'silent-hill-2-ps2', { condition: 'loose', edition: 'greatest-hits' }),
+      ],
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = GREATEST_HITS
+    const form = await takeOutFor('Silent Hill 2')
+    expect(within(form).getByRole('radio', { name: /Loose · Greatest Hits/ })).toHaveProperty('checked', true)
+    expect(within(form).getByRole('radio', { name: /Complete/ })).toHaveProperty('checked', false)
+  })
+
+  it('refuses a price it cannot read, and records a sale with no price when the field is left empty', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    const field = within(form).getByLabelText('Sold for, in dollars')
+    await user.type(field, 'forty{Enter}')
+    expect(within(form).getByRole('alert').textContent).toMatch(/like 12\.50/)
+    await user.clear(field)
+    await user.type(field, '99999999{Enter}')
+    expect(within(form).getByRole('alert').textContent).toMatch(/more than the shelf can record/)
+    expect(state.collection.get('sh2')?.sold_on).toBeNull()
+
+    await user.clear(field)
+    await user.click(within(form).getByRole('button', { name: 'Record Sale' }))
+    await waitFor(() => expect(state.collection.get('sh2')?.sold_on).toBe(today()))
+    expect(state.collection.get('sh2')?.sold_cents).toBeNull()
+    expect((await screen.findByRole('list', { name: /taken out this session/i })).textContent).toMatch(/Silent Hill 2.*sold/)
+  })
+
+  it('puts a sale back with Undo', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    await user.type(within(form).getByLabelText('Sold for, in dollars'), '40{Enter}')
+    await waitFor(() => expect(state.collection.get('sh2')?.sold_cents).toBe(4000))
+
+    await user.click(await screen.findByRole('button', { name: 'Undo sale of Silent Hill 2' }))
+    await waitFor(() => expect(state.collection.get('sh2')).toMatchObject({ sold_cents: null, sold_on: null }))
+    expect(screen.queryByRole('list', { name: /taken out this session/i })).toBeNull()
+  })
+
+  it('keeps the copy on the shelf and says so when the sale did not save', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] }, (backend) => {
+      backend.updateCopy = async () => {
+        throw new Error('offline')
+      }
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    await user.type(within(form).getByLabelText('Sold for, in dollars'), '40{Enter}')
+    expect(await screen.findByText(/was not marked sold/i)).toBeDefined()
+    expect(state.collection.get('sh2')?.sold_on).toBeNull()
+    expect(screen.queryByRole('list', { name: /taken out this session/i })).toBeNull()
+  })
+
+  it('keeps the copy listed and says so when the removal did not go through', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] }, (backend) => {
+      backend.removeCopy = async () => {
+        throw new Error('offline')
+      }
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    await user.click(within(form).getByRole('button', { name: 'Remove from Shelf…' }))
+    await user.click(within(form).getByRole('button', { name: 'Remove' }))
+    expect(await screen.findByText(/was not taken off the shelf/i)).toBeDefined()
+    expect(state.collection.get('sh2')).toBeDefined()
+    expect(screen.queryByRole('list', { name: /taken out this session/i })).toBeNull()
+  })
+
+  it('keeps the session row and says so when Undo could not put the sale back', async () => {
+    const { view, deps } = fakeScanner()
+    let failing = false
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] }, (backend) => {
+      const update = backend.updateCopy
+      backend.updateCopy = async (id, patch) => {
+        if (failing) throw new Error('offline')
+        return update(id, patch)
+      }
+    })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = BLACK_LABEL
+    const form = await takeOutFor('Silent Hill 2')
+    await user.type(within(form).getByLabelText('Sold for, in dollars'), '40{Enter}')
+    await waitFor(() => expect(state.collection.get('sh2')?.sold_cents).toBe(4000))
+    failing = true
+    await user.click(await screen.findByRole('button', { name: 'Undo sale of Silent Hill 2' }))
+    expect(await screen.findByText(/sale of Silent Hill 2 was not undone/i)).toBeDefined()
+    expect(screen.getByRole('list', { name: /taken out this session/i }).textContent).toContain('Silent Hill 2')
+  })
+
+  it('reaches Take Out from a typed number, a photo and a barcode reader, with no camera at all', async () => {
+    const { view, deps } = fakeScanner({ camera: 'refused' })
+    renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] })
+    const user = userEvent.setup()
+
+    await screen.findByText(/camera access was refused/i)
+    await user.click(screen.getByRole('button', { name: 'Take Out' }))
+
+    await user.click(screen.getByRole('button', { name: 'Type Number…' }))
+    await user.type(screen.getByLabelText(/the number under the bars/i), `${BLACK_LABEL}{Enter}`)
+    await takeOutFor('Silent Hill 2')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Take out Silent Hill 2' })).toBeNull())
+
+    view.code = BLACK_LABEL
+    await user.upload(screen.getByLabelText('Photo of a barcode'), new File(['x'], 'box.jpg', { type: 'image/jpeg' }))
+    await takeOutFor('Silent Hill 2')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Take out Silent Hill 2' })).toBeNull())
+
+    readerScan(BLACK_LABEL)
+    await takeOutFor('Silent Hill 2')
+  })
+
+  it('asks which game an unknown box is, and remembers the pairing once the copy is out', async () => {
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { collection: [copyOf('sh2', 'silent-hill-2-ps2')] })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = '4901234567894'
+    expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
+    await user.type(screen.getByLabelText(/find the game/i), 'silent hill 2')
+    await user.click(within(await screen.findByRole('list', { name: /matching games/i })).getAllByRole('button')[0])
+
+    const form = await takeOutFor('Silent Hill 2')
+    await user.click(within(form).getByRole('button', { name: 'Record Sale' }))
+    await waitFor(() => expect(state.collection.get('sh2')?.sold_on).toBe(today()))
+    await waitFor(() => expect(state.barcodePairs.get('4901234567894')).toBe('silent-hill-2-ps2'))
+  })
+
+  it('offers no way to take out on the price check counter, which never writes to the shelf', async () => {
+    const { deps } = fakeScanner()
+    renderScanner(deps, {}, undefined, () => {})
+    await screen.findByRole('dialog', { name: /scan to the counter/i })
+    expect(screen.queryByRole('button', { name: 'Take Out' })).toBeNull()
   })
 })
