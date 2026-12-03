@@ -70,6 +70,12 @@ func (s *Supabase) LibraryGames(ctx context.Context, ids []string) ([]library.Ga
 	return readIn[library.GameRow](ctx, s, "library_games", gameColumns, "id", ids)
 }
 
+// AllLibraryGames returns every game the library holds, in id order, a page
+// at a time: the ids people's shelves hold, which a rebuild keeps.
+func (s *Supabase) AllLibraryGames(ctx context.Context) ([]library.GameRow, error) {
+	return readPages[library.GameRow](ctx, s, "library_games", gameColumns, "id", nil)
+}
+
 // LibraryCodesFrom returns every code the given sources gave, in code
 // order, a page at a time: the codes a rebuild of the library must not
 // take from the catalog, a scan or a checked report.

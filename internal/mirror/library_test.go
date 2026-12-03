@@ -230,6 +230,32 @@ func TestLibraryUpsertNeverBlanksAKnownYear(t *testing.T) {
 	}
 }
 
+// A rebuild keeps the ids the database gave, so it reads every game there,
+// a page at a time.
+func TestLibraryReadsEveryGame(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryGames(ctx, someGames()); err != nil {
+		t.Fatal(err)
+	}
+	games, err := s.AllLibraryGames(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, g := range games {
+		ids = append(ids, g.ID)
+	}
+	if strings.Join(ids, ",") != "a-korean-game-ps2,okage-shadow-king-ps2,spider-man-web-of-shadows-ps2" || games[2].Title != "Spider-Man: Web of Shadows" {
+		t.Errorf("AllLibraryGames = %+v", games)
+	}
+	f.fail["library_games"] = http.StatusInternalServerError
+	if _, err := s.AllLibraryGames(ctx); err == nil {
+		t.Error("a failed read returned no error")
+	}
+}
+
 func TestLibraryReadsByCodeByGameAndBySource(t *testing.T) {
 	t.Parallel()
 	_, s := newFakeLibrary(t)

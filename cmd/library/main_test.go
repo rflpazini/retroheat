@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -147,10 +148,14 @@ type fakeDB struct {
 	// first, as if a scan or a report took a code while the push ran.
 	ownedLater string
 	ownedReads int
-	writes     []string
-	games      []map[string]any
-	codes      []map[string]any
-	fail       int
+	// existing and public answer the reads of library_games and of the
+	// public sources' codes; readFails makes a read of that table fail.
+	existing, public string
+	readFails        string
+	writes           []string
+	games            []map[string]any
+	codes            []map[string]any
+	fail             int
 }
 
 func (f *fakeDB) serve(t *testing.T) {
@@ -164,10 +169,22 @@ func (f *fakeDB) serve(t *testing.T) {
 		}
 		table := strings.TrimPrefix(r.URL.Path, "/rest/v1/")
 		if r.Method == http.MethodGet {
-			if table != "library_codes" || r.URL.Query().Get("source") != "in.(catalog,scan,report)" {
+			if table == f.readFails {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			first := r.URL.Query().Get("offset") == "0"
+			switch {
+			case table == "library_games" && r.URL.Query().Get("id") == "":
+				fmt.Fprint(w, answer(first, f.existing))
+				return
+			case table == "library_codes" && r.URL.Query().Get("source") == "in.(redump,vgcollect,madb)":
+				fmt.Fprint(w, answer(first, f.public))
+				return
+			case table != "library_codes" || r.URL.Query().Get("source") != "in.(catalog,scan,report)":
 				t.Errorf("unexpected read %s", r.URL)
 			}
-			if r.URL.Query().Get("offset") == "0" {
+			if first {
 				f.ownedReads++
 				if f.ownedReads > 1 && f.ownedLater != "" {
 					fmt.Fprint(w, f.ownedLater)
@@ -199,6 +216,14 @@ func (f *fakeDB) serve(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Setenv("SUPABASE_URL", srv.URL)
 	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+}
+
+// answer is a read's first page, then an empty one.
+func answer(first bool, rows string) string {
+	if !first || rows == "" {
+		return `[]`
+	}
+	return rows
 }
 
 // The database already gives Okage's box to another game by a scan.
@@ -258,6 +283,45 @@ func TestRunPushLeavesACodeAScanTookMeanwhile(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 5 codes") || !strings.Contains(stdout.String(), "2 left to the database's own") {
 		t.Errorf("stdout = %s", stdout.String())
+	}
+}
+
+// Shelves hold the ids the database gave: a push keeps Okage under the id
+// its row already has, and says where every library game's id came from.
+func TestRunPushKeepsTheIDsTheDatabaseGave(t *testing.T) {
+	db := &fakeDB{owned: ownedCodes, existing: `[{"id":"okage-2-ps2","title":"Okage","platform":"ps2","region":"NTSC-J","year":null,"in_catalog":false,"updated_at":"2026-12-03T00:00:00Z"}]`}
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var ids []string
+	for _, g := range db.games {
+		ids = append(ids, g["id"].(string))
+	}
+	if !slices.Contains(ids, "okage-2-ps2") || slices.Contains(ids, "okage-ps2") {
+		t.Errorf("games pushed = %v, want Okage under okage-2-ps2", ids)
+	}
+	if want := "ids: 1 kept (1 by title, 0 by code), 1 new; 0 of the database's library games not in this build"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
+	}
+}
+
+// Without the games the database holds, a push could hand their ids to
+// other games: it stops before writing anything.
+func TestRunPushStopsWhenItCannotReadTheGames(t *testing.T) {
+	for _, table := range []string{"library_games", "library_codes"} {
+		db := &fakeDB{owned: ownedCodes, readFails: table}
+		db.serve(t)
+		catalogDir, recordsDir, dataDir := setup(t)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 1 {
+			t.Errorf("%s unreadable: exit %d, want 1", table, code)
+		}
+		if len(db.writes) != 0 {
+			t.Errorf("%s unreadable: wrote %v", table, db.writes)
+		}
 	}
 }
 

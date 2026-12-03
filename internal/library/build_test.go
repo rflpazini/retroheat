@@ -1,6 +1,7 @@
 package library
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -547,5 +548,151 @@ func TestBuildDoesNotDragOneLooseTitleWithAnother(t *testing.T) {
 	}
 	if codes["3000001000198"] != "new-3d-golf-simulation-pebble-beach-no-hatou-snes" || codes["3000001000204"] != "daibakushou-jinsei-gekijou-dokidoki-seishun-hen-snes" {
 		t.Errorf("codes = %v", codes)
+	}
+}
+
+// libraryIDs maps each library game's title to its id.
+func libraryIDs(res Result) map[string]string {
+	out := map[string]string{}
+	for _, f := range res.Files {
+		for _, g := range f.Games {
+			out[g.Title] = g.ID
+		}
+	}
+	return out
+}
+
+func rec(id, title string, codes ...string) Record {
+	return Record{Source: "redump", SourceID: id, Platform: catalog.PS2, Region: catalog.RegionNTSCU, Title: title, Codes: codes, Kind: "game"}
+}
+
+// Shelves hold the ids the database gave: a rebuild keeps each one with the
+// game it names, found by its title, else by a code the two share, and
+// never hands one to another game.
+func TestBuildOntoKeepsTheIDsTheDatabaseGave(t *testing.T) {
+	t.Parallel()
+	prev := Existing{
+		Games: []GameRow{
+			{ID: "made-up-quest-2-ps2", Title: "Made-Up Quest", Platform: catalog.PS2},
+			{ID: "made-up-racer-ps2", Title: "Made-Up Racer: Old Name", Platform: catalog.PS2},
+			{ID: "made-up-golf-ps2", Title: "Made-Up Golf Tour", Platform: catalog.PS2},
+		},
+		Codes: []CodeRow{
+			{Code: "0000004000020", GameID: "made-up-racer-ps2", Source: SourceRedump},
+		},
+	}
+	recs := []Record{
+		rec("1", "Made-Up Quest", "0000004000013"),
+		rec("2", "Made-Up Racer: New Name", "0000004000020"),
+		rec("3", "Made-Up Golf", "0000004000037"),
+	}
+	res := BuildOnto(recs, nil, "2026-12-03", prev)
+	ids := libraryIDs(res)
+	want := map[string]string{
+		"Made-Up Quest":           "made-up-quest-2-ps2", // by its title
+		"Made-Up Racer: New Name": "made-up-racer-ps2",   // by the code they share
+	}
+	for title, id := range want {
+		if ids[title] != id {
+			t.Errorf("%s = %s, want %s", title, ids[title], id)
+		}
+	}
+	// Made-Up Golf is another game than Made-Up Golf Tour: it gets an id of
+	// its own, and Tour's stays reserved.
+	if id := ids["Made-Up Golf"]; id == "made-up-golf-ps2" || id == "" {
+		t.Errorf("Made-Up Golf = %q, want an id of its own", id)
+	}
+	if got, want := res.IDs, (IDs{ByTitle: 1, ByCode: 1, New: 1, Unclaimed: 1}); got != want {
+		t.Errorf("IDs = %+v, want %+v", got, want)
+	}
+}
+
+// An id goes to one game. When two games point at the same row, the one
+// with its title takes it and the other gets an id no row has.
+func TestBuildOntoGivesAnExistingIDToOneGame(t *testing.T) {
+	t.Parallel()
+	prev := Existing{
+		Games: []GameRow{
+			{ID: "made-up-quest-ps2", Title: "Made-Up Quest", Platform: catalog.PS2},
+			{ID: "made-up-quest-racing-ps2", Title: "Something Else Entirely", Platform: catalog.PS2},
+		},
+		Codes: []CodeRow{{Code: "0000004000044", GameID: "made-up-quest-ps2", Source: SourceVGCollect}},
+	}
+	recs := []Record{
+		rec("1", "Made-Up Quest"),
+		rec("2", "Made-Up Quest Racing", "0000004000044"),
+	}
+	res := BuildOnto(recs, nil, "2026-12-03", prev)
+	ids := libraryIDs(res)
+	if ids["Made-Up Quest"] != "made-up-quest-ps2" {
+		t.Errorf("Made-Up Quest = %s", ids["Made-Up Quest"])
+	}
+	for _, g := range prev.Games {
+		if ids["Made-Up Quest Racing"] == g.ID {
+			t.Errorf("Made-Up Quest Racing took %s, another game's id", g.ID)
+		}
+	}
+}
+
+// The catalog's ids stay the catalog's: a row under a catalog id is never
+// handed to a library game, whatever its title.
+func TestBuildOntoLeavesCatalogIDsToTheCatalog(t *testing.T) {
+	t.Parallel()
+	prev := Existing{Games: []GameRow{{ID: "ico-ps2", Title: "Made-Up Ico Clone", Platform: catalog.PS2, InCatalog: true}}}
+	res := BuildOnto([]Record{rec("1", "Made-Up Ico Clone")}, testCatalog, "2026-12-03", prev)
+	if id := libraryIDs(res)["Made-Up Ico Clone"]; id == "ico-ps2" {
+		t.Errorf("a library game took the catalog's id %s", id)
+	}
+}
+
+// Fed its own output, a build keeps every id and makes none.
+func TestBuildOntoItsOwnOutputChangesNoID(t *testing.T) {
+	t.Parallel()
+	recs := []Record{
+		rec("1", "Made-Up Quest", "0000004000013"),
+		{Source: "redump", SourceID: "2", Platform: catalog.PS2, Region: catalog.RegionPAL, Title: "Made-Up Quest", Codes: []string{"0000004000051"}, Kind: "game"},
+		{Source: "madb", SourceID: "3", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Made-Up Quest", Codes: []string{"0000004000068"}, Kind: "game"},
+		rec("4", "Made-Up Racer", "0000004000020"),
+	}
+	first := Build(recs, testCatalog, "2026-12-03")
+	again := BuildOnto(recs, testCatalog, "2026-12-03", existingOf(first))
+	if !maps.Equal(libraryIDs(first), libraryIDs(again)) || again.IDs.New != 0 || again.IDs.Unclaimed != 0 {
+		t.Errorf("ids moved: %v then %v (%+v)", libraryIDs(first), libraryIDs(again), again.IDs)
+	}
+}
+
+// existingOf is what a push of res leaves in the database.
+func existingOf(res Result) Existing {
+	var prev Existing
+	for _, f := range res.Files {
+		for _, g := range f.Games {
+			prev.Games = append(prev.Games, GameRow{ID: g.ID, Title: g.Title, Platform: f.Platform, Region: regionOf(g.Region)})
+			for _, r := range g.Releases {
+				for _, c := range r.Codes {
+					prev.Codes = append(prev.Codes, CodeRow{Code: c, GameID: g.ID, Source: SourceRedump})
+				}
+			}
+		}
+	}
+	return prev
+}
+
+// Two games of one title (a US and a Japanese release the sources keep
+// apart) each keep their own row: with no code to tell them apart, the
+// region does.
+func TestAssignIDsBreaksATitleTieByRegion(t *testing.T) {
+	t.Parallel()
+	jp, us := catalog.RegionNTSCJ, catalog.RegionNTSCU
+	prev := Existing{Games: []GameRow{
+		{ID: "made-up-hd-edition-ntsc-j-ps3", Title: "Made-Up HD Edition", Platform: catalog.PS3, Region: &jp},
+		{ID: "made-up-hd-edition-ps3", Title: "Made-Up HD Edition", Platform: catalog.PS3, Region: &us},
+	}}
+	games := []*built{
+		{platform: catalog.PS3, game: Game{Title: "Made-Up HD Edition", Region: catalog.RegionNTSCU}},
+		{platform: catalog.PS3, game: Game{Title: "Made-Up HD Edition", Region: catalog.RegionNTSCJ}},
+	}
+	assignIDs(games, indexCatalog(nil), prev)
+	if games[0].game.ID != "made-up-hd-edition-ps3" || games[1].game.ID != "made-up-hd-edition-ntsc-j-ps3" {
+		t.Errorf("ids = %s, %s", games[0].game.ID, games[1].game.ID)
 	}
 }

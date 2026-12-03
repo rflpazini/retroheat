@@ -30,8 +30,23 @@ type Conflict struct {
 	Reason string
 }
 
+// Existing is what the database already holds of the library: its games
+// (id, title and platform are read) and the game each code names. People's
+// shelves hold those ids, so a rebuild keeps them.
+type Existing struct {
+	Games []GameRow
+	Codes []CodeRow
+}
+
+// IDs counts where the library games' ids came from: an existing row found
+// by the game's title, or by a code the two share, or a new id. Unclaimed
+// counts the existing library rows no game took this time; they stay in the
+// database, and their ids stay theirs.
+type IDs struct{ ByTitle, ByCode, New, Unclaimed int }
+
 // Result is what Build made and what it had to drop.
 type Result struct {
+	IDs       IDs
 	Files     []File
 	Stats     []Stats
 	Conflicts []Conflict
@@ -75,6 +90,13 @@ func rankOf(source string) int {
 // games, and a code two library games claim is dropped from both, since a
 // scan that names the wrong game is worse than one that names none.
 func Build(records []Record, games []catalog.Game, asOf string) Result {
+	return BuildOnto(records, games, asOf, Existing{})
+}
+
+// BuildOnto is Build over a library the database already holds: each game
+// keeps the id of the row that names it (by title, else by a shared code),
+// every existing id is reserved, and no id ever passes to another game.
+func BuildOnto(records []Record, games []catalog.Game, asOf string, prev Existing) Result {
 	var res Result
 	kept := make([]Record, 0, len(records))
 	notRetail := map[string]bool{}
@@ -92,7 +114,7 @@ func Build(records []Record, games []catalog.Game, asOf string) Result {
 	res.NotRetail = len(notRetail)
 	cat := indexCatalog(games)
 	built := group(kept, cat)
-	assignIDs(built, cat)
+	res.IDs = assignIDs(built, cat, prev)
 	res.Conflicts = settleCodes(built, cat)
 	res.Files, res.Stats = files(built, kept, res.Conflicts, asOf)
 	return res
@@ -532,25 +554,121 @@ func releases(recs []Record) []Release {
 	return rels
 }
 
-// assignIDs gives each game the catalog's id when matched, else the catalog
-// rule's slug, made unique against the catalog and the other games.
-func assignIDs(games []*built, cat catIndex) {
+// assignIDs gives each game the catalog's id when matched. A library game
+// takes the id of the existing row with its title, else of the existing row
+// it shares the most codes with, each row going to one game; the rest get
+// the catalog rule's slug, made unique against the catalog, every existing
+// row and the other games.
+func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
+	var counts IDs
 	taken := map[string]bool{}
 	for id := range cat.byID {
 		taken[id] = true
 	}
+	// The rows a library game may take: not the catalog's, which stay with
+	// the catalog's games.
+	byTitle := map[string][]string{}
+	platformOf := map[string]catalog.Platform{}
+	regionOfRow := map[string]catalog.Region{}
+	for _, g := range prev.Games {
+		taken[g.ID] = true
+		if _, ok := cat.byID[g.ID]; ok {
+			continue
+		}
+		k := titleKey(g.Platform, g.Title)
+		byTitle[k] = append(byTitle[k], g.ID)
+		platformOf[g.ID] = g.Platform
+		if g.Region != nil {
+			regionOfRow[g.ID] = *g.Region
+		}
+	}
+	codeOf := map[string]string{}
+	for _, c := range prev.Codes {
+		if _, ok := platformOf[c.GameID]; ok {
+			codeOf[c.Code] = c.GameID
+		}
+	}
+
+	var library []*built
 	for _, b := range games {
 		if b.matched != "" {
 			b.game.ID = b.matched
+			continue
+		}
+		library = append(library, b)
+	}
+	// shares counts the codes b shares with each row of its platform.
+	shares := func(b *built) map[string]int {
+		n := map[string]int{}
+		for _, r := range b.game.Releases {
+			for _, c := range r.Codes {
+				if id, ok := codeOf[c]; ok && platformOf[id] == b.platform {
+					n[id]++
+				}
+			}
+		}
+		return n
+	}
+	// Rows go to games strongest tie first: by title, then by codes alone.
+	claimed := map[string]bool{}
+	var byTitleTies, byCodeTies []tie
+	for i, b := range library {
+		n := shares(b)
+		for _, id := range byTitle[titleKey(b.platform, b.game.Title)] {
+			score := 2 * n[id]
+			if regionOfRow[id] == b.game.Region {
+				score++
+			}
+			byTitleTies = append(byTitleTies, tie{game: i, id: id, score: score})
+		}
+		for id, k := range n {
+			byCodeTies = append(byCodeTies, tie{game: i, id: id, score: k})
 		}
 	}
-	for _, b := range games {
-		if b.matched != "" {
+	counts.ByTitle = settle(library, byTitleTies, claimed)
+	counts.ByCode = settle(library, byCodeTies, claimed)
+	for _, b := range library {
+		if b.game.ID != "" {
 			continue
 		}
 		b.game.ID = newID(b, taken)
 		taken[b.game.ID] = true
+		counts.New++
 	}
+	counts.Unclaimed = len(platformOf) - len(claimed)
+	return counts
+}
+
+// titleKey is how an existing row and a built game are compared by title.
+func titleKey(p catalog.Platform, title string) string {
+	return string(p) + "|" + keyOf(BaseKey(title), title)
+}
+
+// tie is a library game and an existing row that may be it, and how
+// strongly: shared codes, and for a title the region.
+type tie struct {
+	game  int
+	id    string
+	score int
+}
+
+// settle gives rows to games, strongest tie first, each row and each game
+// once. Equal ties go in game order, the shortest id first, as newID handed
+// them out, so a rebuild of the same records gives every game its id back.
+// It returns how many games it placed.
+func settle(games []*built, ties []tie, claimed map[string]bool) int {
+	slices.SortFunc(ties, func(a, b tie) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.game, b.game), cmp.Compare(len(a.id), len(b.id)), strings.Compare(a.id, b.id))
+	})
+	placed := 0
+	for _, t := range ties {
+		if b := games[t.game]; b.game.ID == "" && !claimed[t.id] {
+			b.game.ID = t.id
+			claimed[t.id] = true
+			placed++
+		}
+	}
+	return placed
 }
 
 func newID(b *built, taken map[string]bool) string {

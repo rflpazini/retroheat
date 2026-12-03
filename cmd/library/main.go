@@ -84,6 +84,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	owned := map[string]string{}
+	// What the database holds already: its games keep their ids, which
+	// people's shelves hold. Without it a push could give one to another game.
+	var prev library.Existing
 	if db != nil {
 		rows, err := db.LibraryCodesFrom(ctx, ownedSources...)
 		if err != nil {
@@ -92,12 +95,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 		for _, r := range rows {
 			owned[r.Code] = r.GameID
 		}
+		public, err := db.LibraryCodesFrom(ctx, publicSources...)
+		if err != nil {
+			return fail(1, "read the library's codes", err)
+		}
+		held, err := db.AllLibraryGames(ctx)
+		if err != nil {
+			return fail(1, "read the library's games", err)
+		}
+		prev = library.Existing{Games: held, Codes: append(rows, public...)}
 	}
 
 	now := time.Now().UTC()
 	games := library.WithOwned(merged, owned)
-	res := library.Build(records, games, now.Format(time.DateOnly))
+	res := library.BuildOnto(records, games, now.Format(time.DateOnly), prev)
 	report(stdout, res, bad)
+	if db != nil {
+		ids := res.IDs
+		fmt.Fprintf(stdout, "ids: %d kept (%d by title, %d by code), %d new; %d of the database's library games not in this build\n",
+			ids.ByTitle+ids.ByCode, ids.ByTitle, ids.ByCode, ids.New, ids.Unclaimed)
+	}
 	if *compare {
 		blind := library.Build(records, withoutBarcodes(merged), now.Format(time.DateOnly))
 		for _, line := range compareCodes(known(games, owned), blind, merged) {
@@ -136,6 +153,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 // ownedSources are the codes the library never takes: the catalog's, the
 // scan job's and the checked reports'.
 var ownedSources = []string{library.SourceCatalog, library.SourceScan, library.SourceReport}
+
+// publicSources are the library's own codes, which tie a rebuilt game to the
+// row it already has.
+var publicSources = []string{library.SourceRedump, library.SourceVGCollect, library.SourceMADB}
 
 func defaultRecords() string {
 	home, err := os.UserHomeDir()
