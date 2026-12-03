@@ -288,9 +288,16 @@ func runReports(ctx context.Context, src source, db *mirror.Supabase, games []ca
 		fmt.Fprintln(stderr, "barcodes:", err)
 		return 1
 	}
+	// Who holds each reported code now, whatever the source: a scan's code
+	// is never a report's to take.
+	held, err := db.LookupCodes(ctx, reportedCodes(rs))
+	if err != nil {
+		fmt.Fprintln(stderr, "barcodes:", err)
+		return 1
+	}
 	// A stop part-way (budget, rate limit, interrupt) keeps what was
 	// confirmed before it; anything else is a failure.
-	accepted, notes, err := review(ctx, src, games, rs, b)
+	accepted, notes, err := review(ctx, src, games, rs, held, b)
 	partial := errors.Is(err, errBudget) || errors.Is(err, provider.ErrRateLimited) || ctx.Err() != nil
 	if err != nil && !partial {
 		fmt.Fprintln(stderr, "barcodes:", err)

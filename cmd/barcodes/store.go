@@ -64,7 +64,8 @@ func saveCodes(ctx context.Context, db codeWriter, games []catalog.Game, had []l
 			}
 		}
 	}
-	if err := keepBoxes(ctx, db, codeRows); err != nil {
+	codeRows, err = keepBoxes(ctx, db, codeRows)
+	if err != nil {
 		return 0, 0, err
 	}
 	if err := db.UpsertLibraryGames(ctx, gameRows); err != nil {
@@ -80,31 +81,43 @@ func saveCodes(ctx context.Context, db codeWriter, games []catalog.Game, had []l
 	return len(codeRows), len(gone), nil
 }
 
-// keepBoxes gives each row what the database already records of its box,
-// when it names the same game: an upsert writes every column, and would
-// otherwise blank the region and serial a source printed.
-func keepBoxes(ctx context.Context, db codeWriter, rows []library.CodeRow) error {
+// keepBoxes reads what the database records of each row's code, just before
+// the write, and settles the row against it by library.SourceRank: a row
+// never overwrites a higher source's row of another game, and is left out;
+// the same game's row keeps the region and serial of its box (an upsert
+// writes every column, and would otherwise blank them) and its source, when
+// that ranks higher or is the catalog's or a report's. A row over a lower
+// source's code of another game takes it.
+func keepBoxes(ctx context.Context, db codeWriter, rows []library.CodeRow) ([]library.CodeRow, error) {
 	codes := make([]string, len(rows))
 	for i, r := range rows {
 		codes[i] = r.Code
 	}
 	known, err := db.LookupCodes(ctx, codes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byCode := make(map[string]library.CodeRow, len(known))
 	for _, k := range known {
 		byCode[k.Code] = k
 	}
-	for i, r := range rows {
+	out := make([]library.CodeRow, 0, len(rows))
+	for _, r := range rows {
 		k, ok := byCode[r.Code]
-		if !ok || k.GameID != r.GameID {
-			continue
+		higher := ok && library.SourceRank(k.Source) > library.SourceRank(r.Source)
+		switch {
+		case !ok:
+		case k.GameID != r.GameID:
+			if higher {
+				continue
+			}
+		default:
+			r.Region, r.Serial = k.Region, k.Serial
+			if higher || slices.Contains(curatedSources, k.Source) {
+				r.Source = k.Source
+			}
 		}
-		rows[i].Region, rows[i].Serial = k.Region, k.Serial
-		if slices.Contains(curatedSources, k.Source) {
-			rows[i].Source = k.Source
-		}
+		out = append(out, r)
 	}
-	return nil
+	return out, nil
 }

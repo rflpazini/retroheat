@@ -322,6 +322,40 @@ func TestRunReportsChecksPairingsAndStoresThem(t *testing.T) {
 	noCodes(t, stdout.String(), stderr.String())
 }
 
+// A pairing never takes a code a scan gives another game (a scan outranks a
+// report), and costs no call; one a public source gives another game is
+// checked and, confirmed, becomes the report's.
+func TestRunReportsLeaveAScansCodeAndCorrectAPublicOne(t *testing.T) {
+	wd := newWorld()
+	wd.codes = append(wd.codes,
+		map[string]any{"code": "2000000000060", "game_id": "okage-shadow-king-ps2", "region": nil, "serial": nil, "variant": nil, "source": "scan", "updated_at": "2026-12-01T00:00:00Z"},
+		map[string]any{"code": "2000000000046", "game_id": "okage-shadow-king-ps2", "region": "NTSC-U", "serial": nil, "variant": nil, "source": "vgcollect", "updated_at": "2026-12-01T00:00:00Z"},
+	)
+	wd.reports = `[{"code":"2000000000060","game_id":"silent-hill-2-ps2","user_id":"u1"},{"code":"2000000000046","game_id":"silent-hill-2-ps2","user_id":"u2"}]`
+	wd.serve(t)
+	catalogDir, cache := runDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-catalog", catalogDir, "-cache", cache, "-budget", "10", "-reports"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	got := byCode(wd.upserted)
+	if _, taken := got["2000000000060"]; taken {
+		t.Errorf("a report took the scan's code: %v", got["2000000000060"])
+	}
+	if c := got["2000000000046"]; c == nil || c["game_id"] != "silent-hill-2-ps2" || c["source"] != "report" {
+		t.Errorf("the public source's code = %v, want the report's", c)
+	}
+	for _, s := range wd.searches {
+		if strings.Contains(s, "2000000000060") {
+			t.Error("eBay was asked about a code a scan owns")
+		}
+	}
+	if !strings.Contains(stdout.String(), "belongs to okage-shadow-king-ps2") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
 func TestRunFailsWithoutNamingACode(t *testing.T) {
 	broken := t.TempDir()
 	if err := os.WriteFile(filepath.Join(broken, "ps2.yaml"), []byte("platform: ps2\ngames:\n  - id: Bad\n"), 0o600); err != nil {

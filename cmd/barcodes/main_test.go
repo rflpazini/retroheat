@@ -242,7 +242,7 @@ func TestReviewTrustsEbayOrAgreement(t *testing.T) {
 		"0000002000107": {9, 10},
 		"0000002000114": {0, 8},
 	}}
-	got, notes, err := review(context.Background(), src, games, reports, budget.New(0))
+	got, notes, err := review(context.Background(), src, games, reports, nil, budget.New(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestReviewKeepsWhatItConfirmedWhenEbayStops(t *testing.T) {
 			"0000002000121": provider.ErrRateLimited,
 		},
 	}
-	got, notes, err := review(context.Background(), src, games, reports, budget.New(0))
+	got, notes, err := review(context.Background(), src, games, reports, nil, budget.New(0))
 	if !errors.Is(err, provider.ErrRateLimited) {
 		t.Fatalf("err = %v, want the rate limit reported", err)
 	}
