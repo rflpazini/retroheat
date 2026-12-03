@@ -41,13 +41,18 @@ func queue(asked []string) []string {
 	return out
 }
 
-// due drops the codes eBay could not place less than retry ago. A miss whose
-// day cannot be read is asked again rather than left forever.
+// due drops the codes eBay could not place less than retry ago, and those it
+// did not answer for less than noAnswerRetry ago. A miss whose day cannot be
+// read is asked again rather than left forever.
 func due(codes []string, misses []library.MissRow, now time.Time, retry time.Duration) []string {
 	recent := map[string]bool{}
 	for _, m := range misses {
+		wait := retry
+		if m.Reason != nil && *m.Reason == noAnswerReason {
+			wait = noAnswerRetry
+		}
 		checked, err := time.Parse(time.DateOnly, m.Checked)
-		recent[m.Code] = err == nil && now.UTC().Sub(checked) < retry
+		recent[m.Code] = err == nil && now.UTC().Sub(checked) < wait
 	}
 	var out []string
 	for _, c := range codes {
@@ -71,10 +76,22 @@ const (
 	added status = "added"
 	// unresolved: eBay could not place the code; asked again after a while.
 	unresolved status = "unresolved"
+	// noAnswer: eBay did not answer (an error that is not a rate limit);
+	// asked again the next day, so a few such codes cannot hold the head of
+	// the queue and starve the rest.
+	noAnswer status = "no-answer"
 )
 
+// noAnswerReason is the reason a noAnswer miss is stored with, which due
+// reads to ask again after noAnswerRetry rather than the usual wait.
+const noAnswerReason = "eBay did not answer"
+
+// noAnswerRetry is how long a code eBay did not answer for waits. A miss
+// records its UTC day, so it is asked again the next day.
+const noAnswerRetry = 24 * time.Hour
+
 // outcome is what one lookup found, for the database and the run's summary.
-// An empty status is a code eBay did not answer for.
+// Every lookup has a status, noAnswer when eBay did not answer.
 type outcome struct {
 	Code   string
 	Status status
@@ -203,11 +220,12 @@ func fold(s string) string { return slug(s) }
 type libraryGames func(ctx context.Context, p catalog.Platform) ([]library.GameRow, error)
 
 // lookup asks eBay about queued codes until the budget or the queue runs
-// out. A rate-limited eBay stops the run; a code eBay could not answer for
-// stays queued for the next one. Unresolved answers count like any other.
-// The library's games on a product's platform are read once, the first time
-// eBay names a product there; a failed read stops the run, the code staying
-// queued, since an id minted without them could be one a library game holds.
+// out. A rate-limited eBay stops the run, the rest staying queued; a code
+// eBay did not answer for is a noAnswer, asked again the next day.
+// Unresolved answers count like any other. The library's games on a
+// product's platform are read once, the first time eBay names a product
+// there; a failed read stops the run, the code staying queued, since an id
+// minted without them could be one a library game holds.
 func lookup(ctx context.Context, src resolver, read libraryGames, store *scanned.File, games []catalog.Game, codes []string, budget int) ([]outcome, int, error) {
 	held := map[catalog.Platform][]library.GameRow{}
 	heldOn := func(p catalog.Platform) ([]library.GameRow, error) {
@@ -236,7 +254,8 @@ func lookup(ctx context.Context, src resolver, read libraryGames, store *scanned
 		case errors.Is(err, provider.ErrRateLimited) || ctx.Err() != nil:
 			return done, len(codes) - i, cmpErr(ctx.Err(), err)
 		case err != nil:
-			done = append(done, outcome{Code: code, Note: "eBay did not answer (" + err.Error() + "); asked again next run"})
+			// The error is not kept: it quotes the request, code and all.
+			done = append(done, outcome{Code: code, Status: noAnswer, Note: noAnswerReason})
 		default:
 			lib, err := heldOn(res.Platform)
 			if err != nil {
@@ -272,8 +291,8 @@ func summary(done []outcome, waiting int) []string {
 	}
 	lines := []string{fmt.Sprintf("looked up %d%s: %d matched, %d added, %d unresolved; %d still queued",
 		len(done), free, counts[matched], counts[added], counts[unresolved], waiting)}
-	if n := counts[""]; n > 0 {
-		lines = append(lines, fmt.Sprintf("%d codes eBay did not answer; asked again next run", n))
+	if n := counts[noAnswer]; n > 0 {
+		lines = append(lines, fmt.Sprintf("%d codes eBay did not answer; asked again tomorrow", n))
 	}
 	return lines
 }
@@ -308,9 +327,9 @@ func fromDatabase(hits []library.CodeRow, games []catalog.Game, codes []string) 
 
 // toDatabase is what eBay taught, as the library's rows: each game a placed
 // code names (games is the catalog with the scan job's games) and the code,
-// from a scan; and each code eBay could not place, as a miss of today. A
-// code placed on a game only the library has is written alone: that game's
-// row is the library's.
+// from a scan; and each code eBay could not place or did not answer for, as
+// a miss of today. A code placed on a game only the library has is written
+// alone: that game's row is the library's.
 func toDatabase(looked []outcome, games []catalog.Game, now, today string) ([]library.GameRow, []library.CodeRow, []library.MissRow) {
 	byID := make(map[string]catalog.Game, len(games))
 	for _, g := range games {
@@ -321,7 +340,7 @@ func toDatabase(looked []outcome, games []catalog.Game, now, today string) ([]li
 	var missRows []library.MissRow
 	written := map[string]bool{}
 	for _, o := range looked {
-		if o.Status == unresolved {
+		if o.Status == unresolved || o.Status == noAnswer {
 			missRows = append(missRows, library.MissRow{Code: o.Code, Checked: today, Reason: &o.Note})
 			continue
 		}

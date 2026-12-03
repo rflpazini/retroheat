@@ -71,6 +71,34 @@ func TestDueWaitsOutARecentMiss(t *testing.T) {
 	}
 }
 
+// A code eBay did not answer for waits a day, not a month: long enough that
+// a few bad codes cannot take the head of the queue every run and starve the
+// rest, short enough that a passing outage costs a day. The day is the UTC
+// day the miss was written.
+func TestDueAsksACodeEBayDidNotAnswerForAgainTheNextDay(t *testing.T) {
+	t.Parallel()
+	noAnswer := noAnswerReason
+	misses := []library.MissRow{
+		{Code: "2000000000015", Checked: "2026-12-02", Reason: &noAnswer},
+		{Code: "2000000000022", Checked: "2026-12-01", Reason: &noAnswer},
+		{Code: "2000000000039", Checked: "2026-12-01", Reason: ptr("no product")},
+	}
+	codes := []string{"2000000000015", "2000000000022", "2000000000039"}
+	if got := due(codes, misses, now, month); strings.Join(got, ",") != "2000000000022" {
+		t.Errorf("due = %v, want only yesterday's unanswered code", got)
+	}
+	lastMinute := time.Date(2026, 12, 2, 23, 59, 0, 0, time.UTC)
+	nextDay := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	if got := due(codes[:1], misses, lastMinute, month); len(got) != 0 {
+		t.Errorf("asked again the same day: %v", got)
+	}
+	if got := due(codes[:1], misses, nextDay, month); len(got) != 1 {
+		t.Errorf("not asked again the next day: %v", got)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
 func TestApplyMatchesACuratedGameAndKeepsTheEdition(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
@@ -230,8 +258,8 @@ func TestLookupSpendsTheBudgetAndStopsWhenRateLimited(t *testing.T) {
 		err error
 	}{err: errors.New("ebay search by code 2000000000053: 500")}
 	done, _, err = lookup(context.Background(), src, nil, &store, curated, []string{"2000000000053"}, 100)
-	if err != nil || len(done) != 1 || done[0].Status != "" {
-		t.Errorf("a code eBay did not answer for stays queued, recorded nowhere: %+v, %v", done, err)
+	if err != nil || len(done) != 1 || done[0].Status != noAnswer || strings.Contains(done[0].Note, "2000000000053") {
+		t.Errorf("a code eBay did not answer for is recorded as such, its note naming no code: %+v, %v", done, err)
 	}
 }
 
@@ -249,8 +277,8 @@ func TestParseCodesReadsPriceChecksListOrPlainLines(t *testing.T) {
 }
 
 // A placed box keeps the edition eBay printed on it, with its game; a code
-// eBay could not place is a miss of the day, with why; a code eBay did not
-// answer for is written nowhere, so it is asked again next run.
+// eBay could not place is a miss of the day, with why; so is a code eBay did
+// not answer for, which due asks about again the next day.
 func TestToDatabaseWritesEachAnswer(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone}}
@@ -258,7 +286,7 @@ func TestToDatabaseWritesEachAnswer(t *testing.T) {
 		{Code: "2000000000015", Status: matched, GameID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
 		{Code: "2000000000022", Status: matched, GameID: "silent-hill-2-ps2"},
 		{Code: "2000000000039", Status: unresolved, Note: "no product"},
-		{Code: "2000000000046", Note: "eBay did not answer"},
+		{Code: "2000000000046", Status: noAnswer, Note: noAnswerReason},
 		{Code: "2000000000053", Status: matched, GameID: "a-game-nobody-has-ps2"},
 	}
 	gameRows, codeRows, missRows := toDatabase(looked, games, "2026-12-03T12:00:00Z", "2026-12-03")
@@ -268,7 +296,8 @@ func TestToDatabaseWritesEachAnswer(t *testing.T) {
 	if len(codeRows) != 2 || codeRows[0].Variant == nil || *codeRows[0].Variant != catalog.VariantGreatestHits || codeRows[1].Variant != nil || codeRows[1].Source != "scan" {
 		t.Errorf("codes = %+v", codeRows)
 	}
-	if len(missRows) != 1 || missRows[0].Code != "2000000000039" || missRows[0].Checked != "2026-12-03" || *missRows[0].Reason != "no product" {
+	if len(missRows) != 2 || missRows[0].Code != "2000000000039" || missRows[0].Checked != "2026-12-03" || *missRows[0].Reason != "no product" ||
+		missRows[1].Code != "2000000000046" || *missRows[1].Reason != noAnswerReason {
 		t.Errorf("misses = %+v", missRows)
 	}
 }
@@ -311,5 +340,22 @@ func TestLookupReadsTheLibrarysGamesOnceAPlatform(t *testing.T) {
 	}
 	if done[0].GameID != "okage-shadow-king-ps2" || done[1].GameID != "shadow-hearts-ps2" {
 		t.Errorf("done = %+v", done)
+	}
+}
+
+// The summary counts what the run did, the codes eBay did not answer for
+// apart, and names no code.
+func TestSummaryCountsEachOutcome(t *testing.T) {
+	t.Parallel()
+	done := []outcome{
+		{Code: "2000000000015", Status: matched, Note: fromTheLibrary},
+		{Code: "2000000000022", Status: added},
+		{Code: "2000000000039", Status: unresolved},
+		{Code: "2000000000046", Status: noAnswer, Note: noAnswerReason},
+	}
+	got := strings.Join(summary(done, 3), "\n")
+	want := "looked up 4 (1 in the library, no call): 1 matched, 1 added, 1 unresolved; 3 still queued\n1 codes eBay did not answer; asked again tomorrow"
+	if got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
 	}
 }

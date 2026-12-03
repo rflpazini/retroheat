@@ -102,6 +102,8 @@ type world struct {
 	held     string // the library's PS2 games, as library_games answers
 	heldRead int    // reads of library_games, each a page at a time
 	heldFail bool   // reading library_games fails
+	// ebayFails answers eBay's search for a code with this status.
+	ebayFails map[string]int
 }
 
 func (wd *world) serve(t *testing.T, queue string) {
@@ -194,7 +196,12 @@ func (wd *world) serve(t *testing.T, queue string) {
 		wd.mu.Lock()
 		gtin := r.URL.Query().Get("gtin")
 		wd.searched = append(wd.searched, gtin)
+		status := wd.ebayFails[gtin]
 		wd.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
 		if gtin == "2000000000060" {
 			fmt.Fprint(w, `{"total":1,"itemSummaries":[{"itemId":"v1|1|0","title":"Okage Shadow King PS2","epid":"77"}]}`)
 			return
@@ -344,6 +351,26 @@ func TestRunWaitsOutARecentMiss(t *testing.T) {
 		t.Error("a run that added no game wrote the store")
 	}
 	if !strings.Contains(stdout.String(), "looked up 1: 0 matched, 0 added, 1 unresolved; 0 still queued") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// A code eBay does not answer for is a miss of the day, asked again
+// tomorrow, so it cannot hold the head of the queue every run; it is stored
+// even when a rate limit then stops the run.
+func TestRunRecordsACodeEBayDidNotAnswerForEvenWhenItStopsEarly(t *testing.T) {
+	wd := &world{ebayFails: map[string]int{"2000000000077": http.StatusInternalServerError, "2000000000084": http.StatusTooManyRequests}}
+	wd.serve(t, `[{"code":"2000000000077","created_at":"2026-12-03T10:00:00Z"},{"code":"2000000000084","created_at":"2026-12-03T10:01:00Z"},{"code":"2000000000091","created_at":"2026-12-03T10:02:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1 for the rate limit: %s", code, stderr.String())
+	}
+	if len(wd.misses) != 1 || wd.misses[0]["code"] != "2000000000077" || wd.misses[0]["reason"] != noAnswerReason || wd.misses[0]["checked"] != time.Now().UTC().Format(time.DateOnly) {
+		t.Errorf("misses written = %v", wd.misses)
+	}
+	if !strings.Contains(stdout.String(), "1 codes eBay did not answer; asked again tomorrow") || !strings.Contains(stdout.String(), "2 still queued") {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 	noCodes(t, stdout.String(), stderr.String())
