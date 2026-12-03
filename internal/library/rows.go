@@ -218,3 +218,22 @@ var aCode = regexp.MustCompile(`\d{8,}`)
 // with the codes asked for, a database's duplicate key), and what a job
 // prints lands in logs anyone can read.
 func Redact(s string) string { return aCode.ReplaceAllString(s, "<code>") }
+
+// WithoutOwned leaves out the public sources' rows for codes owned names (the
+// catalog's, a scan's or a report's), returning what is left and how many it
+// dropped. A push reads the owned codes again just before it writes, so a
+// code a scan or a report took while it ran stays theirs.
+func WithoutOwned(rows, owned []CodeRow) ([]CodeRow, int) {
+	taken := make(map[string]bool, len(owned))
+	for _, o := range owned {
+		taken[o.Code] = true
+	}
+	kept := make([]CodeRow, 0, len(rows))
+	for _, r := range rows {
+		if SourceRank(r.Source) == 0 && taken[r.Code] {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	return kept, len(rows) - len(kept)
+}

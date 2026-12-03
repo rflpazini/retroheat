@@ -3,6 +3,7 @@ package library
 import (
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rflpazini/retroheat/internal/catalog"
@@ -183,5 +184,49 @@ func TestRedactHidesEveryCode(t *testing.T) {
 	}
 	if want := "offset 1000, status 409"; !regexp.MustCompile(regexp.QuoteMeta(want)).MatchString(out) {
 		t.Errorf("Redact took more than codes: %s", out)
+	}
+}
+
+// Who is trusted with a code: the curated catalog, then the scan job, then a
+// checked report, then the public sources alike.
+func TestSourceRankOrdersWhoIsTrusted(t *testing.T) {
+	t.Parallel()
+	order := []string{SourceCatalog, SourceScan, SourceReport, SourceRedump}
+	for i := 1; i < len(order); i++ {
+		if SourceRank(order[i-1]) <= SourceRank(order[i]) {
+			t.Errorf("%s does not outrank %s", order[i-1], order[i])
+		}
+	}
+	for _, public := range []string{SourceVGCollect, SourceMADB, "something new"} {
+		if SourceRank(public) != SourceRank(SourceRedump) {
+			t.Errorf("%s ranks apart from the other public sources", public)
+		}
+	}
+}
+
+// A push re-reads the owned codes just before it writes the codes: a public
+// source's row for a code a scan or a report took in the meantime is left
+// out, while the push's own catalog and scan rows stay.
+func TestWithoutOwnedDropsPublicRowsForOwnedCodes(t *testing.T) {
+	t.Parallel()
+	rows := []CodeRow{
+		{Code: "0000003000016", GameID: "a-ps2", Source: SourceRedump},
+		{Code: "0000003000023", GameID: "b-ps2", Source: SourceCatalog},
+		{Code: "0000003000030", GameID: "c-ps2", Source: SourceScan},
+		{Code: "0000003000047", GameID: "d-ps2", Source: SourceVGCollect},
+		{Code: "0000003000054", GameID: "e-ps2", Source: SourceMADB},
+	}
+	owned := []CodeRow{
+		{Code: "0000003000016", GameID: "z-ps2", Source: SourceScan},
+		{Code: "0000003000023", GameID: "b-ps2", Source: SourceCatalog},
+		{Code: "0000003000047", GameID: "d-ps2", Source: SourceReport},
+	}
+	kept, dropped := WithoutOwned(rows, owned)
+	var codes []string
+	for _, r := range kept {
+		codes = append(codes, r.Code)
+	}
+	if strings.Join(codes, ",") != "0000003000023,0000003000030,0000003000054" || dropped != 2 {
+		t.Errorf("kept %v, dropped %d", codes, dropped)
 	}
 }

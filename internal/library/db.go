@@ -15,6 +15,22 @@ const (
 	SourceReport    = "report"
 )
 
+// SourceRank is how far a source is trusted with a code, highest first: a
+// row from one source never overwrites or downgrades a row of a higher one.
+// The public sources (Redump, VGCollect, the Media Arts Database) rank alike,
+// below everything the project checked itself.
+func SourceRank(source string) int {
+	switch source {
+	case SourceCatalog:
+		return 3
+	case SourceScan:
+		return 2
+	case SourceReport:
+		return 1
+	}
+	return 0
+}
+
 // CodeSources is every value library_codes.source takes.
 var CodeSources = []string{SourceCatalog, SourceScan, SourceRedump, SourceVGCollect, SourceMADB, SourceReport}
 

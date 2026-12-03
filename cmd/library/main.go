@@ -85,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	owned := map[string]string{}
 	if db != nil {
-		rows, err := db.LibraryCodesFrom(ctx, library.SourceCatalog, library.SourceScan, library.SourceReport)
+		rows, err := db.LibraryCodesFrom(ctx, ownedSources...)
 		if err != nil {
 			return fail(1, "read the database's codes", err)
 		}
@@ -112,6 +112,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := db.UpsertLibraryGames(ctx, p.Games); err != nil {
 			return fail(1, "write the games", err)
 		}
+		// A scan or a report may have taken a code since the first read;
+		// it keeps it.
+		ownedNow, err := db.LibraryCodesFrom(ctx, ownedSources...)
+		if err != nil {
+			return fail(1, "read the database's codes again", err)
+		}
+		var taken int
+		p.Codes, taken = library.WithoutOwned(p.Codes, ownedNow)
+		p.Owned += taken
 		if err := db.UpsertLibraryCodes(ctx, p.Codes); err != nil {
 			return fail(1, "write the codes", err)
 		}
@@ -123,6 +132,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	return 0
 }
+
+// ownedSources are the codes the library never takes: the catalog's, the
+// scan job's and the checked reports'.
+var ownedSources = []string{library.SourceCatalog, library.SourceScan, library.SourceReport}
 
 func defaultRecords() string {
 	home, err := os.UserHomeDir()

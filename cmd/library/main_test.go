@@ -141,12 +141,16 @@ func TestRunCompareChecksTheLibraryAgainstTheCatalogsCodes(t *testing.T) {
 // fakeDB is the library's tables behind PostgREST, as far as a push uses
 // them: it answers reads of the owned codes and records every write.
 type fakeDB struct {
-	mu     sync.Mutex
-	owned  string // the JSON rows a read of owned codes answers
-	writes []string
-	games  []map[string]any
-	codes  []map[string]any
-	fail   int
+	mu    sync.Mutex
+	owned string // the JSON rows a read of owned codes answers
+	// ownedLater, when set, answers every read of the owned codes after the
+	// first, as if a scan or a report took a code while the push ran.
+	ownedLater string
+	ownedReads int
+	writes     []string
+	games      []map[string]any
+	codes      []map[string]any
+	fail       int
 }
 
 func (f *fakeDB) serve(t *testing.T) {
@@ -164,6 +168,11 @@ func (f *fakeDB) serve(t *testing.T) {
 				t.Errorf("unexpected read %s", r.URL)
 			}
 			if r.URL.Query().Get("offset") == "0" {
+				f.ownedReads++
+				if f.ownedReads > 1 && f.ownedLater != "" {
+					fmt.Fprint(w, f.ownedLater)
+					return
+				}
 				fmt.Fprint(w, f.owned)
 				return
 			}
@@ -229,6 +238,27 @@ func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 	noCodes(t, stdout.String(), stderr.String())
+}
+
+// A scan that takes a code while the push runs keeps it: the push reads the
+// owned codes again just before it writes the codes.
+func TestRunPushLeavesACodeAScanTookMeanwhile(t *testing.T) {
+	later := strings.TrimSuffix(ownedCodes, "]") + `,{"code":"0000001000016","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-03T00:00:00Z"}]`
+	db := &fakeDB{owned: ownedCodes, ownedLater: later}
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	for _, c := range db.codes {
+		if c["code"] == "0000001000016" {
+			t.Errorf("the push overwrote the scan's code with %v", c)
+		}
+	}
+	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 5 codes") || !strings.Contains(stdout.String(), "2 left to the database's own") {
+		t.Errorf("stdout = %s", stdout.String())
+	}
 }
 
 func TestRunPushDryRunReadsButWritesNothing(t *testing.T) {
