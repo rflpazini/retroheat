@@ -5,6 +5,12 @@
 // range is the one deliberate way past it, and only when both sides are
 // revisions: the scrape job, which checks its own output before committing,
 // never resets on purpose.
+//
+// Before any comparison, the newer side's barcodes.json and scanned.json must
+// list no barcode: barcodes live only in the database, and nothing lets one
+// through. -codes-at moves that check to another revision; CI names a pull
+// request's merge result, so the question is whether merging it would put a
+// code in data/, not whether the branch was cut before codes left it.
 package main
 
 import (
@@ -34,6 +40,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		afterDir = fs.String("after-dir", "", "directory holding the new data; alternative to -after")
 		repo     = fs.String("repo", ".", "repository root")
 		dataPath = fs.String("data", "data", "data directory, relative to the repository root")
+		codesAt  = fs.String("codes-at", "", "git revision whose data must list no barcode, such as a pull request's merge result (default: the newer side)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -42,9 +49,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: dataguard -before <rev> (-after <rev> | -after-dir <dir>)")
 		return 2
 	}
-	// Barcodes live only in the database: the newer side lists none, whatever
-	// the comparison would say, and no trailer lets one through.
-	listed, err := publishedCodes(*repo, *after, *afterDir, *dataPath)
+	// Barcodes live only in the database: the newer side (or -codes-at) lists
+	// none, whatever the comparison would say, and no trailer lets one through.
+	codesRev, codesDir := *after, *afterDir
+	if *codesAt != "" {
+		codesRev, codesDir = *codesAt, ""
+	}
+	listed, err := publishedCodes(*repo, codesRev, codesDir, *dataPath)
 	if err != nil {
 		fmt.Fprintln(stderr, "dataguard:", err)
 		return 2

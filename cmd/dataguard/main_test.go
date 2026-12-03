@@ -239,3 +239,52 @@ func TestRunComparesTheDataOfTwoRevisions(t *testing.T) {
 		}
 	}
 }
+
+// In a pull request the question is whether merging it would put a code in
+// data/: -codes-at names the merge result, while the loss check still
+// compares the base with the branch. A branch cut while data/ still listed
+// codes passes when it never touched data/, and fails when it adds one.
+func TestRunJudgesCodesAtTheMergeResult(t *testing.T) {
+	t.Parallel()
+	repo, data := writeData(t, map[string]string{"barcodes.json": listsACode})
+	git(t, repo, "init", "-q", "-b", "main")
+	old := commit(t, repo, "data that still lists codes")
+	if err := os.WriteFile(filepath.Join(data, "barcodes.json"), []byte(`{"as_of":"2026-12-03","codes":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := commit(t, repo, "barcodes live only in the database")
+
+	git(t, repo, "switch", "-q", "-c", "docs", old)
+	if err := os.WriteFile(filepath.Join(repo, "README"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docs := commit(t, repo, "docs")
+	git(t, repo, "switch", "-q", "--detach", base)
+	git(t, repo, "merge", "-q", "--no-ff", "--no-edit", docs)
+	docsMerged := git(t, repo, "rev-parse", "HEAD")
+
+	git(t, repo, "switch", "-q", "-c", "codes", base)
+	if err := os.WriteFile(filepath.Join(data, "barcodes.json"), []byte(listsACode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codes := commit(t, repo, "put a code back")
+	git(t, repo, "switch", "-q", "--detach", base)
+	git(t, repo, "merge", "-q", "--no-ff", "--no-edit", codes)
+	codesMerged := git(t, repo, "rev-parse", "HEAD")
+
+	for _, c := range []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"an old branch that never touched data/", []string{"-before", base, "-after", docs, "-codes-at", docsMerged}, 0},
+		{"the same branch judged at its own head", []string{"-before", base, "-after", docs}, 1},
+		{"a branch that adds a code", []string{"-before", base, "-after", codes, "-codes-at", codesMerged}, 1},
+		{"an unknown merge result", []string{"-before", base, "-after", docs, "-codes-at", "no-such-rev"}, 2},
+	} {
+		var stdout, stderr bytes.Buffer
+		if got := run(append([]string{"-repo", repo}, c.args...), &stdout, &stderr); got != c.code {
+			t.Errorf("%s: exit %d, want %d\n%s%s", c.name, got, c.code, stdout.String(), stderr.String())
+		}
+	}
+}
