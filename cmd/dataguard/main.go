@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -40,6 +41,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *before == "" || (*after == "") == (*afterDir == "") {
 		fmt.Fprintln(stderr, "usage: dataguard -before <rev> (-after <rev> | -after-dir <dir>)")
 		return 2
+	}
+	// Barcodes live only in the database: the newer side lists none, whatever
+	// the comparison would say, and no trailer lets one through.
+	listed, err := publishedCodes(*repo, *after, *afterDir, *dataPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "dataguard:", err)
+		return 2
+	}
+	if len(listed) > 0 {
+		for _, v := range listed {
+			fmt.Fprintf(stdout, "  %s/%s\n", *dataPath, v)
+		}
+		fmt.Fprintln(stderr, "dataguard: the data lists barcodes, which live only in the database. Write barcodes.json with an empty codes map, and scanned.json without codes.")
+		return 1
 	}
 	if isZeroSHA(*before) {
 		fmt.Fprintln(stdout, "dataguard: nothing before this push; nothing to compare")
@@ -117,6 +132,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, "dataguard: collected data would be lost. Restore it, or if this is deliberate add a `Data-Reset: <reason>` trailer to the commit.")
 	return 1
+}
+
+// publishedCodes checks the newer side's published files: those under
+// afterDir, or those at the revision after.
+func publishedCodes(repo, after, afterDir, dataPath string) ([]dataguard.Violation, error) {
+	if afterDir != "" {
+		return dataguard.PublishedCodes(afterDir)
+	}
+	var out []dataguard.Violation
+	for _, name := range dataguard.PublishedFiles {
+		cmd := exec.Command("git", "-C", repo, "show", after+":"+path.Join(dataPath, name))
+		var errb bytes.Buffer
+		cmd.Stderr = &errb
+		data, err := cmd.Output()
+		if err != nil {
+			msg := errb.String()
+			if strings.Contains(msg, "does not exist") || strings.Contains(msg, "exists on disk, but not in") {
+				continue
+			}
+			return nil, fmt.Errorf("git show %s: %w: %s", short(after), err, strings.TrimSpace(msg))
+		}
+		out = append(out, dataguard.CodesListed(name, data)...)
+	}
+	return out, nil
 }
 
 // isZeroSHA recognises the placeholder GitHub sends as the previous commit of
