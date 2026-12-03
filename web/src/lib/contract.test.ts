@@ -167,24 +167,13 @@ describe.skipIf(!present)('collector output matches the frontend contract', () =
     }
   })
 
-  // The scanner looks a code up as 13 digits; a 12-digit UPC-A key, or an id
-  // the catalog does not name, would be a box that scans as unknown. CI always
-  // has the file (it generates collector output first, and the Go pipeline
-  // tests fail if a run stops writing it); a checkout whose data/ predates the
-  // scanner skips this until the next scheduled run writes it.
-  it.skipIf(!fs.existsSync(path.join(dataDir, 'barcodes.json')))('barcodes.json keys 13-digit codes to games the catalog names', () => {
+  // Barcodes live only in the database. The file stays, so an installed old
+  // version of the app reads an empty index and calls a box unknown instead
+  // of failing, but it names no code.
+  it('barcodes.json is there and names no code', () => {
     const index = read<BarcodeIndexFile>('barcodes.json')
     expect(typeof index.as_of).toBe('string')
-    expect(typeof index.codes).toBe('object')
-    expect(Array.isArray(index.codes)).toBe(false)
-    const ids = new Set(read<CatalogFile>('catalog.json').games.map((g) => g.id))
-    const editions = ['black-label', 'greatest-hits', 'players-choice', 'platinum']
-    for (const [code, entry] of Object.entries(index.codes)) {
-      expect(code).toMatch(/^\d{13}$/)
-      expect(typeof entry.id).toBe('string')
-      expect(ids.has(entry.id), `${code} names ${entry.id}, which the catalog does not`).toBe(true)
-      if ('variant' in entry) expect(editions).toContain(entry.variant)
-    }
+    expect(index.codes).toEqual({})
   })
 
   it('annotations survive the trip from YAML to the game files', () => {

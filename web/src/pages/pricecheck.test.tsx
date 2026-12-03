@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -18,29 +18,40 @@ import { PriceCheck } from './PriceCheck'
 import { dataDir, repoData } from '../test/repo-data'
 import { codeRow, fakeCode, fakeGames, libraryGame } from '../test/fake-library'
 
-const present = fs.existsSync(path.join(dataDir, 'barcodes.json'))
+// The site's real catalog and prices; the barcodes are made up below, since
+// the site's barcodes.json names no code.
+const present = ['catalog.json', 'prices.json'].every((rel) => fs.existsSync(path.join(dataDir, rel)))
 
+const read = <T,>(rel: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, rel), 'utf8')) as T
+
+type Priced = { id: string; title: string; cib: number }
+let pricedOnce: Priced | undefined
+
+/** A catalog game with a complete-copy price today: its id and title only, never its barcodes. */
+function pricedGame(): Priced {
+  if (pricedOnce) return pricedOnce
+  const prices = read<PriceIndexFile>('prices.json').games
+  const game = read<CatalogFile>('catalog.json').games.find((g) => g.variant === 'none' && prices[g.id]?.prices.cib)
+  if (!game) throw new Error('no catalog game has a complete-copy price today')
+  pricedOnce = { id: game.id, title: game.title, cib: prices[game.id].prices.cib! }
+  return pricedOnce
+}
+
+// A made-up US box of that game, as the site's barcode index would name it.
+const PRICED_US = fakeCode('000000000201')
+
+/** The made-up box with the game it names. */
+const pricedCode = (): Priced & { code: string } => ({ code: PRICED_US, ...pricedGame() })
+
+/** The site's data, with a barcode index that names the made-up priced box. */
 function serveLocalData() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    return repoData(rel)
+    if (rel !== 'barcodes.json') return repoData(rel)
+    const index: BarcodeIndexFile = { as_of: '2026-12-03', codes: { [PRICED_US]: { id: pricedGame().id } } }
+    return new Response(JSON.stringify(index), { status: 200 })
   })
-}
-
-const read = <T,>(rel: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, rel), 'utf8')) as T
-
-/** A barcode in the real index whose game has a complete-copy price today. */
-function pricedCode(): { code: string; id: string; title: string; cib: number } | null {
-  if (!present) return null
-  const codes = read<BarcodeIndexFile>('barcodes.json').codes
-  const prices = read<PriceIndexFile>('prices.json').games
-  const titles = new Map(read<CatalogFile>('catalog.json').games.map((g) => [g.id, g.title]))
-  for (const [code, { id, variant }] of Object.entries(codes)) {
-    const cib = prices[id]?.prices.cib
-    if (!variant && cib && code.startsWith('0') && titles.has(id)) return { code, id, title: titles.get(id)!, cib }
-  }
-  return null
 }
 
 function renderCheck(route = '/check', backend?: Parameters<typeof AccountProvider>[0]['backend'], scanDeps?: ScanDeps, games?: GameSource) {
@@ -67,7 +78,10 @@ function SignInProbe() {
 }
 
 describe.skipIf(!present)('the price check counter', () => {
-  const hit = pricedCode()
+  let hit!: ReturnType<typeof pricedCode>
+  beforeAll(() => {
+    hit = pricedCode()
+  })
 
   beforeEach(() => {
     resetCache()
@@ -77,7 +91,6 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('prices a typed barcode at the condition in hand, and measures without judging a margin', async () => {
-    if (!hit) return
     renderCheck()
     const user = userEvent.setup()
     // The 12 digits printed on a US box, as a person would type them.
@@ -91,7 +104,6 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('takes a Bluetooth reader in keyboard mode with no field focused', async () => {
-    if (!hit) return
     renderCheck()
     const user = userEvent.setup()
     // One box typed first, so the lists the reader is matched against have loaded.
@@ -105,13 +117,11 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('opens with the box a scan elsewhere on the site sent it', async () => {
-    if (!hit) return
     renderCheck(`/check?code=${hit.code}`)
     expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
   })
 
   it('asks which game an unknown box is, and prices it once picked', async () => {
-    if (!hit) return
     renderCheck()
     const user = userEvent.setup()
     // A valid UPC no box in the catalog carries.
@@ -143,7 +153,10 @@ describe.skipIf(!present)('the price check counter', () => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe.skipIf(!present)('getting a box onto the counter without typing it', () => {
-  const hit = pricedCode()
+  let hit!: ReturnType<typeof pricedCode>
+  beforeAll(() => {
+    hit = pricedCode()
+  })
 
   beforeEach(() => {
     resetCache()
@@ -153,7 +166,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('has a camera beside Add, and each box the camera reads joins the counter once', async () => {
-    if (!hit) return
     const { view, track, deps } = fakeScanner()
     renderCheck('/check', undefined, deps)
     const user = userEvent.setup()
@@ -191,7 +203,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('puts one line on the counter, not two, for a reader scan while the camera is open', async () => {
-    if (!hit) return
     const { deps } = fakeScanner()
     renderCheck('/check', undefined, deps)
     const user = userEvent.setup()
@@ -209,7 +220,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('says no barcode reader is detected until one scans, and remembers the one that did', async () => {
-    if (!hit) return
     const first = renderCheck()
     const missing = screen.getByText(/no barcode reader detected/i)
     // It points at the way in that needs no reader.
@@ -228,7 +238,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('counts a reader that scans with no field focused', async () => {
-    if (!hit) return
     renderCheck()
     ;(document.activeElement as HTMLElement | null)?.blur()
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Barcode' })).toBeDefined())
@@ -239,7 +248,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('counts a reader that scanned on another page and sent the box here', async () => {
-    if (!hit) return
     render(
       <MemoryRouter initialEntries={['/']}>
         <Routes>
@@ -265,14 +273,6 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   }, 10_000)
 })
 
-/** A catalog game with a complete-copy price today: its id and title only, never its barcodes. */
-function pricedGame(): { id: string; title: string; cib: number } | null {
-  if (!present) return null
-  const prices = read<PriceIndexFile>('prices.json').games
-  const game = read<CatalogFile>('catalog.json').games.find((g) => g.variant === 'none' && prices[g.id]?.prices.cib)
-  return game ? { id: game.id, title: game.title, cib: prices[game.id].prices.cib! } : null
-}
-
 // Made-up games and codes: nothing here is a real box. Made-Up Quest is a US
 // game the catalog does not price; its PAL box is another release of it.
 const quest = libraryGame('made-up-quest-ps2', 'Made-Up Quest', 'ps2', 'NTSC-U', 2004)
@@ -296,7 +296,10 @@ const type = async (code: string) => {
 }
 
 describe.skipIf(!present)('the counter knows every released game, priced or not', () => {
-  const priced = pricedGame()
+  let priced!: Priced
+  beforeAll(() => {
+    priced = pricedGame()
+  })
 
   beforeEach(() => {
     resetCache()
@@ -342,7 +345,6 @@ describe.skipIf(!present)('the counter knows every released game, priced or not'
   })
 
   it('keeps every box of a reader burst in the order scanned while a lookup is slow, asking once per code', async () => {
-    if (!priced) return
     const rows = [...questRows, codeRow(PRICED, libraryGame(priced.id, priced.title, 'ps2', 'NTSC-U', null, true))]
     const { backend, state } = memoryBackend({ user: testUser, codes: rows })
     const slow = gate()
@@ -442,7 +444,10 @@ describe.skipIf(!present)('the counter knows every released game, priced or not'
 })
 
 describe.skipIf(!present)('a box sent to the counter before the account has loaded', () => {
-  const priced = pricedGame()
+  let priced!: Priced
+  beforeAll(() => {
+    priced = pricedGame()
+  })
 
   beforeEach(() => {
     resetCache()
@@ -452,7 +457,6 @@ describe.skipIf(!present)('a box sent to the counter before the account has load
   })
 
   it("names it from the reader's own pairing, and asks and queues nothing, however early it arrives", async () => {
-    if (!priced) return
     // A code nobody knows, which this person paired by hand on another device.
     const { backend, state } = memoryBackend({ user: testUser, barcodePairs: [{ code: NOBODY, game_id: priced.id }] })
     renderCheck(`/check?code=${NOBODY}`, () => Promise.resolve(backend))
