@@ -156,6 +156,16 @@ type fakeDB struct {
 	games            []map[string]any
 	codes            []map[string]any
 	fail             int
+	// held answers the reads of who holds a game, by table; log is every
+	// request, in order; deleted the games a prune removed; deleteFails
+	// makes the prune's delete answer this status.
+	held        map[string]string
+	log         []string
+	deleted     []string
+	deleteFails int
+	// codeState is the library's codes as the push leaves them: public's
+	// rows, then every code row written.
+	codeState map[string]map[string]any
 }
 
 func (f *fakeDB) serve(t *testing.T) {
@@ -168,12 +178,64 @@ func (f *fakeDB) serve(t *testing.T) {
 			return
 		}
 		table := strings.TrimPrefix(r.URL.Path, "/rest/v1/")
+		f.log = append(f.log, r.Method+" "+table)
+		if f.codeState == nil {
+			f.codeState = map[string]map[string]any{}
+			var rows []map[string]any
+			_ = json.Unmarshal([]byte(answer(true, f.public)), &rows)
+			for _, row := range rows {
+				f.codeState[row["code"].(string)] = row
+			}
+		}
+		if r.Method == http.MethodDelete {
+			f.writes = append(f.writes, "delete "+table)
+			if f.deleteFails != 0 {
+				w.WriteHeader(f.deleteFails)
+				fmt.Fprint(w, `{"message":"update or delete on table \"library_games\" violates foreign key constraint"}`)
+				return
+			}
+			ids := strings.Split(strings.TrimSuffix(strings.TrimPrefix(r.URL.Query().Get("id"), "in.("), ")"), ",")
+			if r.URL.Query().Get("in_catalog") != "eq.false" {
+				t.Errorf("a delete without the catalog filter: %s", r.URL)
+			}
+			var gone []map[string]any
+			for _, id := range ids {
+				f.deleted = append(f.deleted, id)
+				gone = append(gone, map[string]any{"id": id})
+			}
+			_ = json.NewEncoder(w).Encode(gone)
+			return
+		}
 		if r.Method == http.MethodGet {
 			if table == f.readFails {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
 			first := r.URL.Query().Get("offset") == "0"
+			if in := r.URL.Query().Get("game_id"); in != "" {
+				ids := strings.Split(strings.TrimSuffix(strings.TrimPrefix(in, "in.("), ")"), ",")
+				var rows []map[string]any
+				if table == "library_codes" {
+					for _, c := range f.codeState {
+						if slices.Contains(ids, c["game_id"].(string)) {
+							rows = append(rows, c)
+						}
+					}
+				} else {
+					var all []map[string]any
+					_ = json.Unmarshal([]byte(answer(true, f.held[table])), &all)
+					for _, h := range all {
+						if slices.Contains(ids, h["game_id"].(string)) {
+							rows = append(rows, h)
+						}
+					}
+				}
+				if !first || rows == nil {
+					rows = []map[string]any{}
+				}
+				_ = json.NewEncoder(w).Encode(rows)
+				return
+			}
 			switch {
 			case table == "library_games" && r.URL.Query().Get("id") == "":
 				fmt.Fprint(w, answer(first, f.existing))
@@ -210,6 +272,9 @@ func (f *fakeDB) serve(t *testing.T) {
 			f.games = append(f.games, rows...)
 		} else {
 			f.codes = append(f.codes, rows...)
+			for _, row := range rows {
+				f.codeState[row["code"].(string)] = row
+			}
 		}
 		w.WriteHeader(http.StatusCreated)
 	}))
@@ -325,6 +390,102 @@ func TestRunPushStopsWhenItCannotReadTheGames(t *testing.T) {
 	}
 }
 
+// The database's library rows: Okage's and Clone Wars' this build takes by
+// title; the rest it leaves behind. Clone Wars' old row loses its only code
+// to the game that took Clone Wars' title; another keeps a code no source
+// gives anyone now; one is on a shelf; one is the scan job's.
+const leftBehind = `[
+{"id":"okage-2-ps2","title":"Okage","platform":"ps2","region":"NTSC-J","year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"star-wars-the-clone-wars-ps2","title":"Star Wars: The Clone Wars","platform":"ps2","region":"NTSC-U","year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"clone-wars-old-ps2","title":"Clone Wars (Old Name)","platform":"ps2","region":"NTSC-U","year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"gone-ps2","title":"A Game No Source Has Now","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"named-ps2","title":"A Game Named By A Code","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"shelved-ps2","title":"A Game On A Shelf","platform":"ps2","region":null,"year":null,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"},
+{"id":"scanned-once-ps2","title":"A Game The Scan Job Added","platform":"ps2","region":null,"year":null,"in_catalog":true,"updated_at":"2026-12-01T00:00:00Z"}]`
+
+const leftBehindCodes = `[
+{"code":"0000001000054","game_id":"clone-wars-old-ps2","region":null,"serial":null,"variant":null,"source":"redump","updated_at":"2026-12-01T00:00:00Z"},
+{"code":"0000001000085","game_id":"named-ps2","region":null,"serial":null,"variant":null,"source":"redump","updated_at":"2026-12-01T00:00:00Z"}]`
+
+func pruneDB() *fakeDB {
+	return &fakeDB{owned: ownedCodes, existing: leftBehind, public: leftBehindCodes, held: map[string]string{
+		"collection_items": `[{"game_id":"shelved-ps2"}]`,
+	}}
+}
+
+// -prune deletes, after the push, the library rows this build left behind
+// that nobody needs: Clone Wars' old row, whose only code the push moved,
+// and the game no source has now. The others stay, and the counts add up to
+// the rows the ids line says the build left behind. A dry run reads the
+// same and counts the same, and deletes nothing.
+func TestRunPushPrunesWhatNobodyNeeds(t *testing.T) {
+	for _, dry := range []bool{false, true} {
+		db := pruneDB()
+		db.serve(t)
+		catalogDir, recordsDir, dataDir := setup(t)
+		args := []string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push", "-prune"}
+		want := "pruned 2, kept 1 held on shelves, 1 named by a code, 1 the catalog's"
+		if dry {
+			args = append(args, "-dry-run")
+			want = "would prune 2, keep 1 held on shelves, 1 named by a code, 1 the catalog's"
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("dry %v: exit %d: %s", dry, code, stderr.String())
+		}
+		out := stdout.String()
+		if !strings.Contains(out, "5 of the database's library games not in this build") || !strings.Contains(out, want) {
+			t.Errorf("dry %v: stdout lacks %q:\n%s", dry, want, out)
+		}
+		noCodes(t, out, stderr.String())
+		if dry {
+			if len(db.writes) != 0 {
+				t.Errorf("a dry run wrote %v", db.writes)
+			}
+			continue
+		}
+		slices.Sort(db.deleted)
+		if !slices.Equal(db.deleted, []string{"clone-wars-old-ps2", "gone-ps2"}) {
+			t.Errorf("deleted %v", db.deleted)
+		}
+		// The prune reads after the codes are written and deletes last.
+		postCodes := slices.Index(db.log, "POST library_codes")
+		firstHeld := slices.Index(db.log, "GET collection_items")
+		if postCodes < 0 || firstHeld < postCodes || db.log[len(db.log)-1] != "DELETE library_games" {
+			t.Errorf("requests in this order: %v", db.log)
+		}
+	}
+}
+
+// A prune that cannot read who holds a game, or the codes naming it,
+// deletes nothing; one the database refuses part way says so.
+func TestRunPruneStopsWhenItCannotReadOrDelete(t *testing.T) {
+	for _, table := range []string{"collection_items", "saved_games", "barcode_reports"} {
+		db := pruneDB()
+		db.readFails = table
+		db.serve(t)
+		catalogDir, recordsDir, dataDir := setup(t)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push", "-prune"}, &stdout, &stderr); code != 1 {
+			t.Errorf("%s unreadable: exit %d, want 1", table, code)
+		}
+		if len(db.deleted) != 0 || !strings.Contains(stderr.String(), "who holds") {
+			t.Errorf("%s unreadable: deleted %v; stderr %s", table, db.deleted, stderr.String())
+		}
+	}
+	db := pruneDB()
+	db.deleteFails = http.StatusConflict
+	db.serve(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push", "-prune"}, &stdout, &stderr); code != 1 {
+		t.Errorf("a refused delete: exit %d, want 1", code)
+	}
+	if !strings.Contains(stdout.String(), "pruned 0 of 2 before the database refused") || !strings.Contains(stderr.String(), "409") {
+		t.Errorf("stdout %s\nstderr %s", stdout.String(), stderr.String())
+	}
+}
+
 func TestRunPushDryRunReadsButWritesNothing(t *testing.T) {
 	db := &fakeDB{owned: ownedCodes}
 	db.serve(t)
@@ -373,6 +534,7 @@ func TestRunFailsCleanly(t *testing.T) {
 		{"missing catalog", []string{"-records", recordsDir, "-catalog", filepath.Join(catalogDir, "absent"), "-data", dataDir}, 2},
 		{"broken scanned.json", []string{"-records", recordsDir, "-catalog", catalogDir, "-data", badData}, 2},
 		{"push without the database", []string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, 2},
+		{"prune without a push", []string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-prune"}, 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

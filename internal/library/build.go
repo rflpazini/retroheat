@@ -57,6 +57,9 @@ type Result struct {
 	// NotRetail counts the distinct codes the records carry that no retail
 	// box prints (see retailCode); their records stay, without them.
 	NotRetail int
+	// LeftBehind names the existing library rows no game took this time,
+	// IDs.Unclaimed of them, in id order.
+	LeftBehind []string
 }
 
 // sources credits each crawled source in the files built from it.
@@ -114,7 +117,7 @@ func BuildOnto(records []Record, games []catalog.Game, asOf string, prev Existin
 	res.NotRetail = len(notRetail)
 	cat := indexCatalog(games)
 	built := group(kept, cat)
-	res.IDs = assignIDs(built, cat, prev)
+	res.IDs, res.LeftBehind = assignIDs(built, cat, prev)
 	res.Conflicts = settleCodes(built, cat)
 	res.Files, res.Stats = files(built, kept, res.Conflicts, asOf)
 	return res
@@ -558,8 +561,8 @@ func releases(recs []Record) []Release {
 // takes the id of the existing row with its title, else of the existing row
 // it shares the most codes with, each row going to one game; the rest get
 // the catalog rule's slug, made unique against the catalog, every existing
-// row and the other games.
-func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
+// row and the other games. It returns the rows no game took, in id order.
+func assignIDs(games []*built, cat catIndex, prev Existing) (IDs, []string) {
 	var counts IDs
 	taken := map[string]bool{}
 	for id := range cat.byID {
@@ -635,8 +638,15 @@ func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
 		taken[b.game.ID] = true
 		counts.New++
 	}
-	counts.Unclaimed = len(platformOf) - len(claimed)
-	return counts
+	var left []string
+	for id := range platformOf {
+		if !claimed[id] {
+			left = append(left, id)
+		}
+	}
+	slices.Sort(left)
+	counts.Unclaimed = len(left)
+	return counts, left
 }
 
 // GameKey is how a title names a game on a platform: a rebuild compares an

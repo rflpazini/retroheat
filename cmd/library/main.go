@@ -11,6 +11,10 @@
 // SUPABASE_SERVICE_ROLE_KEY, the service role) and win. Without -push, or
 // with -dry-run, nothing is written.
 //
+// -prune, with -push, then deletes the library rows the build left behind
+// that nobody needs: not the catalog's, on no shelf, saved list or barcode
+// report, and named by no code once the push has written its own.
+//
 // -compare checks the library against the codes the catalog already knows.
 // It rebuilds the library without them, so a code can reach a catalog game
 // only through the library's titles, and says how many land on the same game.
@@ -47,8 +51,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		compare    = fs.Bool("compare", false, "check the library against the codes the catalog knows")
 		push       = fs.Bool("push", false, "write the games and codes to the database")
 		dryRun     = fs.Bool("dry-run", false, "with -push, read the database but write nothing")
+		prune      = fs.Bool("prune", false, "with -push, delete the library games this build left behind that nobody holds and no code names")
 	)
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *prune && !*push {
+		fmt.Fprintln(stderr, "library: -prune needs -push")
 		return 2
 	}
 	fail := func(code int, what string, err error) int {
@@ -144,10 +153,46 @@ func run(args []string, stdout, stderr io.Writer) int {
 		verb = "pushed"
 	}
 	pushed(stdout, verb, p)
+	if *prune {
+		if err := pruneLeftBehind(ctx, db, res.LeftBehind, prev.Games, p.Codes, write, stdout); err != nil {
+			return fail(1, "prune", err)
+		}
+	}
 	if !write {
 		fmt.Fprintln(stdout, "dry run: nothing written (-push writes to the database)")
 	}
 	return 0
+}
+
+// pruneLeftBehind deletes the library rows this build left behind that
+// nobody needs (library.PlanPrune), once the push has written its codes; or,
+// in a dry run, says what it would delete. A read that fails stops it before
+// any delete, and a delete refused part way says how many went.
+func pruneLeftBehind(ctx context.Context, db *mirror.Supabase, left []string, prev []library.GameRow, pushing []library.CodeRow, write bool, stdout io.Writer) error {
+	codes, err := db.LibraryCodesOf(ctx, left)
+	if err != nil {
+		return fmt.Errorf("read the codes naming the games left behind: %w", err)
+	}
+	held, err := db.HeldGames(ctx, left)
+	if err != nil {
+		return fmt.Errorf("read who holds the games left behind: %w", err)
+	}
+	plan := library.PlanPrune(left, prev, codes, pushing, held)
+	verb, keep, n := "would prune", "keep", len(plan.Delete)
+	if write {
+		verb, keep = "pruned", "kept"
+		if n, err = db.DeleteLibraryGames(ctx, plan.Delete); err != nil {
+			fmt.Fprintf(stdout, "pruned %d of %d before the database refused\n", n, len(plan.Delete))
+			return err
+		}
+	}
+	waiting := ""
+	if plan.Waiting > 0 {
+		waiting = fmt.Sprintf(", %d on a platform not pushed yet", plan.Waiting)
+	}
+	fmt.Fprintf(stdout, "%s %d, %s %d held on shelves, %d named by a code, %d the catalog's%s\n",
+		verb, n, keep, plan.Held, plan.Coded, plan.InCatalog, waiting)
+	return nil
 }
 
 // ownedSources are the codes the library never takes: the catalog's, the

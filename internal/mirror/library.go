@@ -84,6 +84,74 @@ func (s *Supabase) LibraryGamesOn(ctx context.Context, p catalog.Platform) ([]li
 	return readPages[library.GameRow](ctx, s, "library_games", gameColumns, "id", url.Values{"platform": {"eq." + string(p)}})
 }
 
+// LibraryCodesOf returns the code rows naming any of the games ids, in code
+// order, a chunk of ids per request.
+func (s *Supabase) LibraryCodesOf(ctx context.Context, ids []string) ([]library.CodeRow, error) {
+	var all []library.CodeRow
+	for start := 0; start < len(ids); start += inChunk {
+		chunk := ids[start:min(start+inChunk, len(ids))]
+		page, err := readPages[library.CodeRow](ctx, s, "library_codes", codeColumns, "code", url.Values{"game_id": {"in.(" + strings.Join(chunk, ",") + ")"}})
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+	}
+	return all, nil
+}
+
+// heldTables name a game someone holds: a copy on a shelf (sold or not), a
+// saved game, a barcode report.
+var heldTables = []string{"collection_items", "saved_games", "barcode_reports"}
+
+// HeldGames returns which of ids a shelf, a saved list or a barcode report
+// names, read with the service role, which sees every person's rows.
+func (s *Supabase) HeldGames(ctx context.Context, ids []string) (map[string]bool, error) {
+	type ref struct {
+		GameID string `json:"game_id"`
+	}
+	held := map[string]bool{}
+	for _, table := range heldTables {
+		rows, err := readIn[ref](ctx, s, table, "game_id", "game_id", ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			held[r.GameID] = true
+		}
+	}
+	return held, nil
+}
+
+// DeleteLibraryGames removes the games among ids that are not the catalog's,
+// a chunk per request, and returns how many went, those of the chunks before
+// a failure included. An empty list sends nothing, so the filter is never
+// left open.
+func (s *Supabase) DeleteLibraryGames(ctx context.Context, ids []string) (int, error) {
+	deleted := 0
+	for start := 0; start < len(ids); start += inChunk {
+		chunk := ids[start:min(start+inChunk, len(ids))]
+		q := url.Values{
+			"id":         {"in.(" + strings.Join(chunk, ",") + ")"},
+			"in_catalog": {"eq.false"},
+			"select":     {"id"},
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.baseURL+"/rest/v1/library_games?"+q.Encode(), nil)
+		if err != nil {
+			return deleted, err
+		}
+		s.authorize(req)
+		req.Header.Set("Prefer", "return=representation")
+		var gone []struct {
+			ID string `json:"id"`
+		}
+		if err := s.do(req, &gone); err != nil {
+			return deleted, fmt.Errorf("delete library_games %d-%d of %d: %w", start, start+len(chunk), len(ids), err)
+		}
+		deleted += len(gone)
+	}
+	return deleted, nil
+}
+
 // LibraryCodesFrom returns every code the given sources gave, in code
 // order, a page at a time: the codes a rebuild of the library must not
 // take from the catalog, a scan or a checked report.

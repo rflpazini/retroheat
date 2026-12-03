@@ -605,6 +605,10 @@ func TestBuildOntoKeepsTheIDsTheDatabaseGave(t *testing.T) {
 	if got, want := res.IDs, (IDs{ByTitle: 1, ByCode: 1, New: 1, Unclaimed: 1}); got != want {
 		t.Errorf("IDs = %+v, want %+v", got, want)
 	}
+	// The row no game took is named, one per unclaimed row.
+	if !slices.Equal(res.LeftBehind, []string{"made-up-golf-ps2"}) {
+		t.Errorf("LeftBehind = %v", res.LeftBehind)
+	}
 }
 
 // An id goes to one game. When two games point at the same row, the one

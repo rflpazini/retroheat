@@ -27,9 +27,16 @@ type fakeLibrary struct {
 	requests []string
 	posts    map[string][]int // table -> rows per upsert
 	fail     map[string]int   // table -> status every request answers
+	// failDelete makes the nth delete (from 1) answer a conflict.
+	failDelete, deletes int
 }
 
-var primaryKey = map[string]string{"library_games": "id", "library_codes": "code", "barcode_misses": "code"}
+// The tables that name a game a person holds have composite keys; the fake
+// files their rows under a made-up key and sorts them by game.
+var primaryKey = map[string]string{
+	"library_games": "id", "library_codes": "code", "barcode_misses": "code",
+	"collection_items": "game_id", "saved_games": "game_id", "barcode_reports": "game_id",
+}
 
 func newFakeLibrary(t *testing.T) (*fakeLibrary, *mirror.Supabase) {
 	t.Helper()
@@ -109,6 +116,24 @@ func (f *fakeLibrary) handler(t *testing.T) http.Handler {
 				out = []map[string]any{}
 			}
 			_ = json.NewEncoder(w).Encode(out)
+		case http.MethodDelete:
+			if f.deletes++; f.deletes == f.failDelete {
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"message":"update or delete on table \"library_games\" violates foreign key constraint"}`)
+				return
+			}
+			gone := []map[string]any{}
+			for key, row := range f.tables[table] {
+				if matches(r.URL.Query(), row) {
+					gone = append(gone, row)
+					delete(f.tables[table], key)
+				}
+			}
+			if strings.Contains(r.Header.Get("Prefer"), "return=representation") {
+				_ = json.NewEncoder(w).Encode(gone)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -124,6 +149,9 @@ func matches(q map[string][]string, row map[string]any) bool {
 		}
 		v := vals[0]
 		got := fmt.Sprint(row[col])
+		if b, ok := row[col].(bool); ok {
+			got = strconv.FormatBool(b)
+		}
 		switch {
 		case strings.HasPrefix(v, "in.(") && strings.HasSuffix(v, ")"):
 			if !slices.Contains(strings.Split(v[4:len(v)-1], ","), got) {
@@ -279,6 +307,119 @@ func TestLibraryReadsTheGamesOfAPlatform(t *testing.T) {
 	f.fail["library_games"] = http.StatusInternalServerError
 	if _, err := s.LibraryGamesOn(ctx, catalog.PS2); err == nil {
 		t.Error("a failed read returned no error")
+	}
+}
+
+// seed puts rows straight into the fake's table, under made-up keys.
+func (f *fakeLibrary) seed(table string, rows ...map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tables[table] == nil {
+		f.tables[table] = map[string]map[string]any{}
+	}
+	for i, row := range rows {
+		f.tables[table][fmt.Sprint(len(f.tables[table]), "-", i)] = row
+	}
+}
+
+// A prune reads the codes that still name the games it may delete, and
+// whether anyone holds them: on a shelf (sold or not), in a saved list or in
+// a barcode report. Ids nobody names are simply absent.
+func TestLibraryReadsWhatNamesAGame(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryGames(ctx, someGames()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertLibraryCodes(ctx, someCodes()); err != nil {
+		t.Fatal(err)
+	}
+	codes, err := s.LibraryCodesOf(ctx, []string{"spider-man-web-of-shadows-ps2", "a-korean-game-ps2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(codes) != 2 || codes[0].GameID != "spider-man-web-of-shadows-ps2" || codes[1].GameID != "spider-man-web-of-shadows-ps2" {
+		t.Errorf("LibraryCodesOf = %+v", codes)
+	}
+
+	f.seed("collection_items", map[string]any{"user_id": "u1", "game_id": "okage-shadow-king-ps2", "sold_on": "2026-11-01"})
+	f.seed("saved_games", map[string]any{"user_id": "u2", "game_id": "a-korean-game-ps2"}, map[string]any{"user_id": "u3", "game_id": "a-korean-game-ps2"})
+	f.seed("barcode_reports", map[string]any{"user_id": "u4", "game_id": "spider-man-web-of-shadows-ps2"}, map[string]any{"user_id": "u4", "game_id": "not-asked-ps2"})
+	held, err := s.HeldGames(ctx, []string{"okage-shadow-king-ps2", "a-korean-game-ps2", "spider-man-web-of-shadows-ps2", "nobodys-ps2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"okage-shadow-king-ps2": true, "a-korean-game-ps2": true, "spider-man-web-of-shadows-ps2": true}; !maps.Equal(held, want) {
+		t.Errorf("HeldGames = %v, want %v", held, want)
+	}
+
+	for _, table := range []string{"library_codes", "collection_items", "saved_games", "barcode_reports"} {
+		f.fail[table] = http.StatusInternalServerError
+		_, errCodes := s.LibraryCodesOf(ctx, []string{"okage-shadow-king-ps2"})
+		_, errHeld := s.HeldGames(ctx, []string{"okage-shadow-king-ps2"})
+		if (table == "library_codes" && errCodes == nil) || (table != "library_codes" && errHeld == nil) {
+			t.Errorf("a failed read of %s returned no error", table)
+		}
+		delete(f.fail, table)
+	}
+}
+
+// A prune deletes the games it names that are not the catalog's, a chunk
+// per request, and says how many went; an empty list sends nothing.
+func TestLibraryDeletesGamesNotInTheCatalog(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryGames(ctx, someGames()); err != nil {
+		t.Fatal(err)
+	}
+	f.requests = nil
+	if n, err := s.DeleteLibraryGames(ctx, nil); err != nil || n != 0 || len(f.requests) != 0 {
+		t.Fatalf("deleting nothing: %d, %v, sent %v", n, err, f.requests)
+	}
+	n, err := s.DeleteLibraryGames(ctx, []string{"okage-shadow-king-ps2", "spider-man-web-of-shadows-ps2", "a-korean-game-ps2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("deleted %d, want 2: the catalog's game stays", n)
+	}
+	games, _ := s.AllLibraryGames(ctx)
+	if len(games) != 1 || games[0].ID != "spider-man-web-of-shadows-ps2" {
+		t.Errorf("left = %+v", games)
+	}
+	for _, req := range f.requests {
+		if strings.HasPrefix(req, "DELETE") && !strings.Contains(req, "in_catalog=eq.false") {
+			t.Errorf("a delete without the catalog filter: %s", req)
+		}
+	}
+	f.fail["library_games"] = http.StatusConflict
+	if n, err := s.DeleteLibraryGames(ctx, []string{"spider-man-web-of-shadows-ps2"}); err == nil || n != 0 {
+		t.Errorf("a refused delete = %d, %v", n, err)
+	}
+}
+
+// A delete refused part way says how many went before it: a code may come
+// to name a game between the reads and the delete.
+func TestLibraryDeleteCountsWhatWentBeforeARefusal(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	var rows []library.GameRow
+	var ids []string
+	for i := range 150 {
+		id := fmt.Sprintf("left-behind-%03d-ps2", i)
+		rows = append(rows, library.GameRow{ID: id, Title: id, Platform: catalog.PS2, UpdatedAt: "2026-12-03T12:00:00Z"})
+		ids = append(ids, id)
+	}
+	if err := s.UpsertLibraryGames(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	f.failDelete = 2
+	n, err := s.DeleteLibraryGames(ctx, ids)
+	if err == nil || n != 100 {
+		t.Errorf("DeleteLibraryGames = %d, %v; want the first chunk's 100 and the refusal", n, err)
 	}
 }
 
