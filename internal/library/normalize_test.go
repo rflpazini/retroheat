@@ -35,6 +35,39 @@ func TestNormalizeCodeReadsEveryWayASourcePrintsABarcode(t *testing.T) {
 	}
 }
 
+// A source sometimes fills the barcode field with a placeholder or with a
+// code no shop shelf carries: GS1 keeps 20-29 (and UPC number systems 2 and
+// 4) for in-store and variable-measure items, and 98-99 for coupons. A box
+// printed with one would name whatever the field happened to hold.
+func TestRetailCodeRefusesPlaceholdersAndRestrictedRanges(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, code string
+		want       bool
+	}{
+		{"a US box", "0000002001005", true},
+		{"three distinct digits", "0000000000017", true},
+		{"UPC number system 3", "0300000000018", true},
+		{"a Japanese box", "4500000000018", true},
+		{"an ISBN", "9780000000019", true},
+		{"all zeros", "0000000000000", false},
+		{"two distinct digits", "5000000000005", false},
+		{"GS1 restricted 2x", "2000000000015", false},
+		{"UPC number system 2", "0200000000011", false},
+		{"UPC number system 4", "0400000000015", false},
+		{"coupon 98x", "9800000000014", false},
+		{"coupon 99x", "9900000000011", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := retailCode(c.code); got != c.want {
+				t.Errorf("retailCode(%q) = %v, want %v", c.code, got, c.want)
+			}
+		})
+	}
+}
+
 func TestCleanTitleUndoesTheWaysSourcesMangleATitle(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{

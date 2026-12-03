@@ -65,7 +65,7 @@ func TestBuildMergesSourcesDescribingTheSameBox(t *testing.T) {
 	vgc := Record{Source: "vgcollect", SourceID: "26393", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Title: "Spider-Man: Web of Shadows",
 		Serial: "SLUS 21822", Codes: []string{"0000001000054"}, Kind: "game"}
 	pal := Record{Source: "redump", SourceID: "40001", Platform: catalog.PS2, Region: catalog.RegionPAL, Title: "Spider-Man: Web of Shadows - Amazing Allies Edition",
-		Serial: "SLES-55361", Codes: []string{"2000001000060"}, Kind: "game"}
+		Serial: "SLES-55361", Codes: []string{"3000001000069"}, Kind: "game"}
 	res := Build([]Record{vgc, webOfShadows, pal}, nil, "2026-12-03")
 	if n := len(res.Files[0].Games); n != 1 {
 		t.Fatalf("want one game for three records of one title, got %d: %+v", n, res.Files[0].Games)
@@ -200,7 +200,7 @@ func TestBuildKeepsIDsUniqueAndValid(t *testing.T) {
 		// No Latin letters: the serial names it.
 		{Source: "madb", SourceID: "31", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "真・三國無双", Serial: "SLPM-65191", Kind: "game"},
 		// A Korean release is a release of no tracked region.
-		{Source: "redump", SourceID: "32", Platform: catalog.PS2, Region: "", RegionRaw: "Korea", Title: "Tekken 5", Codes: []string{"2000001000084"}, Kind: "game"},
+		{Source: "redump", SourceID: "32", Platform: catalog.PS2, Region: "", RegionRaw: "Korea", Title: "Tekken 5", Codes: []string{"3000001000083"}, Kind: "game"},
 		{Source: "redump", SourceID: "33", Platform: catalog.PS2, Region: "Korea", Title: "Tekken 5", Kind: "game"},
 		{Source: "redump", SourceID: "34", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Title: strings.Repeat("Very Long Title ", 12), Kind: "game"},
 	}
@@ -228,7 +228,7 @@ func TestBuildCreditsItsSourcesAndCounts(t *testing.T) {
 		webOfShadows,
 		{Source: "vgcollect", SourceID: "26393", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Title: "Spider-Man: Web of Shadows", Serial: "SLUS-21822", Codes: []string{"0000001000054"}, Kind: "game"},
 		{Source: "dat", SourceID: "Okage", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Title: "Okage - Shadow King", Kind: "game"},
-		{Source: "madb", SourceID: "M1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Chrono Trigger", Serial: "SHVC-ACTJ-JPN", Codes: []string{"2000001000045"}, Kind: "game"},
+		{Source: "madb", SourceID: "M1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Chrono Trigger", Serial: "SHVC-ACTJ-JPN", Codes: []string{"3000001000044"}, Kind: "game"},
 	}
 	res := Build(recs, testCatalog, "2026-12-03")
 	if len(res.Files) != 2 || res.Files[0].Platform != catalog.PS2 || res.Files[1].Platform != "snes" {
@@ -250,6 +250,30 @@ func TestBuildCreditsItsSourcesAndCounts(t *testing.T) {
 	}
 	if res.Files[0].AsOf != "2026-12-03" {
 		t.Error("as_of not set")
+	}
+}
+
+// A placeholder or restricted-range code in a record is not a box anyone
+// scans: the release stays, without it, and the report counts each such code
+// once however many records carry it.
+func TestBuildDropsCodesThatAreNotRetailAndCountsThem(t *testing.T) {
+	t.Parallel()
+	junk := []string{"0000000000000", "2000000000015", "0200000000011", "0400000000015", "9800000000014", "9900000000011"}
+	recs := []Record{
+		{Source: "vgcollect", SourceID: "1", Platform: catalog.PS3, Region: catalog.RegionNTSCU, Title: "Made-Up Creed",
+			Codes: append([]string{"0000002001005"}, junk...), Kind: "game"},
+		{Source: "redump", SourceID: "2", Platform: catalog.PS3, Region: catalog.RegionPAL, Title: "Made-Up Racer",
+			Serial: "BLES-00001", Codes: []string{"0000000000000", "2000000000015"}, Kind: "game"},
+	}
+	res := Build(recs, nil, "2026-12-03")
+	if g := game(t, res, "made-up-creed-ps3"); !slices.Equal(g.Releases[0].Codes, []string{"0000002001005"}) {
+		t.Errorf("creed releases = %+v", g.Releases)
+	}
+	if g := game(t, res, "made-up-racer-ps3"); len(g.Releases) != 1 || len(g.Releases[0].Codes) != 0 {
+		t.Errorf("racer releases = %+v", g.Releases)
+	}
+	if res.NotRetail != len(junk) {
+		t.Errorf("NotRetail = %d, want %d", res.NotRetail, len(junk))
 	}
 }
 
@@ -302,10 +326,10 @@ func TestBuildPlacesLooselyRomanisedRecordsByTheirBox(t *testing.T) {
 	t.Parallel()
 	recs := []Record{
 		// Listed first, it must still not name the game.
-		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Bui rari 3 (Ubisoft)", Serial: "SLPM65191", Codes: []string{"2000001000021"}, Kind: "game"},
-		{Source: "redump", SourceID: "1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "V-Rally 3", Serial: "SLPM-65191", Codes: []string{"2000001000021"}, Kind: "game"},
-		{Source: "vgcollect", SourceID: "9", Platform: catalog.PS2, Region: catalog.RegionPAL, Title: "V-Rally 3 - Platinum", Serial: "SLES-50725-P", Codes: []string{"2000001000014"}, Kind: "game"},
-		{Source: "madb", SourceID: "M2", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Sinsengumi gunookamiden", Serial: "SLPM65823", Codes: []string{"2000001000038"}, Kind: "game"},
+		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Bui rari 3 (Ubisoft)", Serial: "SLPM65191", Codes: []string{"3000001000020"}, Kind: "game"},
+		{Source: "redump", SourceID: "1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "V-Rally 3", Serial: "SLPM-65191", Codes: []string{"3000001000020"}, Kind: "game"},
+		{Source: "vgcollect", SourceID: "9", Platform: catalog.PS2, Region: catalog.RegionPAL, Title: "V-Rally 3 - Platinum", Serial: "SLES-50725-P", Codes: []string{"3000001000013"}, Kind: "game"},
+		{Source: "madb", SourceID: "M2", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Sinsengumi gunookamiden", Serial: "SLPM65823", Codes: []string{"3000001000037"}, Kind: "game"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	if len(res.Conflicts) != 0 {
@@ -355,11 +379,11 @@ func TestBuildCountsABundleBoxAsAReleaseOfItsGame(t *testing.T) {
 	recs := []Record{
 		{Source: "redump", SourceID: "1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Sega Superstars", Serial: "SLPM-62554", Kind: "game"},
 		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Sega supa sutazu",
-			TitleNative: "SEGA SUPERSTARS EyeToyカメラ同梱版", Serial: "SLPM62554", Codes: []string{"2000001000083"}, Kind: "bundle"},
+			TitleNative: "SEGA SUPERSTARS EyeToyカメラ同梱版", Serial: "SLPM62554", Codes: []string{"3000001000082"}, Kind: "bundle"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	g := game(t, res, "sega-superstars-ps2")
-	if len(g.Releases) != 1 || !slices.Equal(g.Releases[0].Codes, []string{"2000001000083"}) {
+	if len(g.Releases) != 1 || !slices.Equal(g.Releases[0].Codes, []string{"3000001000082"}) {
 		t.Errorf("sega superstars = %+v", g)
 	}
 	if res.Skipped != 0 || len(res.Files[0].Games) != 1 {
@@ -372,8 +396,8 @@ func TestBuildCountsABundleBoxAsAReleaseOfItsGame(t *testing.T) {
 func TestBuildStripsTheBundleWordingFromABundleTitle(t *testing.T) {
 	t.Parallel()
 	recs := []Record{
-		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Operetazu saido", Codes: []string{"2000001000090"}, Kind: "game"},
-		{Source: "madb", SourceID: "M2", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Operetazu saido dokonban", Codes: []string{"2000001000106"}, Kind: "bundle"},
+		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Operetazu saido", Codes: []string{"3000001000099"}, Kind: "game"},
+		{Source: "madb", SourceID: "M2", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Operetazu saido dokonban", Codes: []string{"3000001000105"}, Kind: "bundle"},
 		{Source: "madb", SourceID: "M3", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Karaoke reboryushon dokoban", Kind: "bundle"},
 	}
 	res := Build(recs, nil, "2026-12-03")
@@ -394,8 +418,8 @@ func TestBuildTiesN64BoxesByGameCodeButNeverNamesOneWithIt(t *testing.T) {
 	recs := []Record{
 		{Source: "dat", SourceID: "d1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Legend of Zelda, The - Majora's Mask", Serial: "NZSJ", Kind: "game"},
 		{Source: "dat", SourceID: "d2", Platform: catalog.N64, Region: catalog.RegionNTSCU, Title: "Legend of Zelda, The - Majora's Mask", Serial: "NZSE", Kind: "game"},
-		{Source: "vgcollect", SourceID: "v1", Platform: catalog.N64, Region: catalog.RegionNTSCU, Title: "The Legend of Zelda: Majora's Mask", Serial: "NUS-NZSE-USA", Codes: []string{"2000001000113"}, Kind: "game"},
-		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Za rejendo obu zeruda mujura no kamen", Serial: "NUS-R-NZSJ(JPN)", Codes: []string{"2000001000120"}, Kind: "bundle"},
+		{Source: "vgcollect", SourceID: "v1", Platform: catalog.N64, Region: catalog.RegionNTSCU, Title: "The Legend of Zelda: Majora's Mask", Serial: "NUS-NZSE-USA", Codes: []string{"3000001000112"}, Kind: "game"},
+		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Za rejendo obu zeruda mujura no kamen", Serial: "NUS-R-NZSJ(JPN)", Codes: []string{"3000001000129"}, Kind: "bundle"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	if n := len(res.Files[0].Games); n != 1 {
@@ -414,7 +438,7 @@ func TestBuildTiesN64BoxesByGameCodeButNeverNamesOneWithIt(t *testing.T) {
 			serials[c] = r.Serial
 		}
 	}
-	if serials["2000001000113"] != "NUS-NZSE-USA" || serials["2000001000120"] != "NUS-R-NZSJ(JPN)" {
+	if serials["3000001000112"] != "NUS-NZSE-USA" || serials["3000001000129"] != "NUS-R-NZSJ(JPN)" {
 		t.Errorf("boxes = %v", serials)
 	}
 }
@@ -426,7 +450,7 @@ func TestBuildTiesRecordsByEverySerialTheyList(t *testing.T) {
 	recs := []Record{
 		{Source: "redump", SourceID: "1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Memories Off #5 Encore", Serial: "SLPM-66791", Kind: "game"},
 		{Source: "madb", SourceID: "M1", Platform: catalog.PS2, Region: catalog.RegionNTSCJ, Title: "Memorizu ofu 5 ankoru",
-			Serial: "CF00-15022", Serials: []string{"CF00-15022", "SLPM 66791"}, Codes: []string{"2000001000137"}, Kind: "bundle"},
+			Serial: "CF00-15022", Serials: []string{"CF00-15022", "SLPM 66791"}, Codes: []string{"3000001000136"}, Kind: "bundle"},
 		{Source: "redump", SourceID: "2", Platform: catalog.GameCube, Region: catalog.RegionNTSCU, Title: "Luigi's Mansion",
 			Serial: "DL-DOL-GLME-USA", Serials: []string{"DL-DOL-GLME-USA", "DL-DOL-GLME-USA-01"}, Kind: "game"},
 		{Source: "vgcollect", SourceID: "3", Platform: catalog.GameCube, Region: catalog.RegionNTSCU, Title: "Luigi's Mansion - Player's Choice",
@@ -434,7 +458,7 @@ func TestBuildTiesRecordsByEverySerialTheyList(t *testing.T) {
 	}
 	res := Build(recs, nil, "2026-12-03")
 	mo := game(t, res, "memories-off-5-encore-ps2")
-	if len(mo.Releases) != 2 || mo.Releases[0].Serial != "CF00-15022" || !slices.Equal(mo.Releases[0].Codes, []string{"2000001000137"}) {
+	if len(mo.Releases) != 2 || mo.Releases[0].Serial != "CF00-15022" || !slices.Equal(mo.Releases[0].Codes, []string{"3000001000136"}) {
 		t.Errorf("memories off = %+v", mo)
 	}
 	// A code keeps the serial of its own box, not another print's.
@@ -454,9 +478,9 @@ func TestBuildMovesALooseTitleWithAllItsRecords(t *testing.T) {
 	t.Parallel()
 	recs := []Record{
 		{Source: "dat", SourceID: "d1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Blast Dozer", Serial: "NBDJ", Kind: "game"},
-		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Serial: "NUS-P-NBDJ", Codes: []string{"2000001000144"}, Kind: "game"},
-		{Source: "madb", SourceID: "M2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Codes: []string{"2000001000144"}, Kind: "game"},
-		{Source: "madb", SourceID: "M3", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza dokonban", Codes: []string{"2000001000151"}, Kind: "bundle"},
+		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Serial: "NUS-P-NBDJ", Codes: []string{"3000001000143"}, Kind: "game"},
+		{Source: "madb", SourceID: "M2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Codes: []string{"3000001000143"}, Kind: "game"},
+		{Source: "madb", SourceID: "M3", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza dokonban", Codes: []string{"3000001000150"}, Kind: "bundle"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	if len(res.Conflicts) != 0 {
@@ -468,7 +492,7 @@ func TestBuildMovesALooseTitleWithAllItsRecords(t *testing.T) {
 		codes = append(codes, r.Codes...)
 	}
 	slices.Sort(codes)
-	if !slices.Equal(codes, []string{"2000001000144", "2000001000151"}) || len(res.Files[0].Games) != 1 {
+	if !slices.Equal(codes, []string{"3000001000143", "3000001000150"}) || len(res.Files[0].Games) != 1 {
 		t.Errorf("blast dozer = %+v, games %d", g, len(res.Files[0].Games))
 	}
 }
@@ -481,12 +505,12 @@ func TestBuildPlacesALooseRecordByItsStrongestBox(t *testing.T) {
 	t.Parallel()
 	recs := []Record{
 		{Source: "dat", SourceID: "d1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Blastdozer", Serial: "NBCJ", Kind: "game"},
-		{Source: "vgcollect", SourceID: "v1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Blast Dozer", Serial: "NUS-NBCJ-JPN", Codes: []string{"2000001000168"}, Kind: "game"},
-		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Serial: "NUS-NBCJ-JPN", Codes: []string{"2000001000168"}, Kind: "game"},
+		{Source: "vgcollect", SourceID: "v1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Blast Dozer", Serial: "NUS-NBCJ-JPN", Codes: []string{"3000001000167"}, Kind: "game"},
+		{Source: "madb", SourceID: "M1", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "Burasutodoza", Serial: "NUS-NBCJ-JPN", Codes: []string{"3000001000167"}, Kind: "game"},
 		{Source: "dat", SourceID: "d2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 Oozumou", Serial: "NOSJ", Kind: "game"},
-		{Source: "vgcollect", SourceID: "v2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 Oozumou (Controller Pack)", Serial: "NUS-P-NOSJ(JPN)", Codes: []string{"2000001000175"}, Kind: "game"},
-		{Source: "vgcollect", SourceID: "v3", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 Oozumou", Serial: "NUS-P-NOSJ(JPN)", Codes: []string{"2000001000182"}, Kind: "game"},
-		{Source: "madb", SourceID: "M2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 ozumo", Serial: "NUS-NOSJ-JPN", Codes: []string{"2000001000175"}, Kind: "game"},
+		{Source: "vgcollect", SourceID: "v2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 Oozumou (Controller Pack)", Serial: "NUS-P-NOSJ(JPN)", Codes: []string{"3000001000174"}, Kind: "game"},
+		{Source: "vgcollect", SourceID: "v3", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 Oozumou", Serial: "NUS-P-NOSJ(JPN)", Codes: []string{"3000001000181"}, Kind: "game"},
+		{Source: "madb", SourceID: "M2", Platform: catalog.N64, Region: catalog.RegionNTSCJ, Title: "64 ozumo", Serial: "NUS-NOSJ-JPN", Codes: []string{"3000001000174"}, Kind: "game"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	if len(res.Conflicts) != 0 {
@@ -507,10 +531,10 @@ func TestBuildPlacesALooseRecordByItsStrongestBox(t *testing.T) {
 func TestBuildDoesNotDragOneLooseTitleWithAnother(t *testing.T) {
 	t.Parallel()
 	recs := []Record{
-		{Source: "vgcollect", SourceID: "v1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "New 3D Golf Simulation: Pebble Beach no Hatou", Serial: "SHVC-GB", Codes: []string{"2000001000199"}, Kind: "game"},
+		{Source: "vgcollect", SourceID: "v1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "New 3D Golf Simulation: Pebble Beach no Hatou", Serial: "SHVC-GB", Codes: []string{"3000001000198"}, Kind: "game"},
 		{Source: "vgcollect", SourceID: "v2", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Daibakushou: Jinsei Gekijou: DokiDoki Seishun Hen", Serial: "SHVC-G8", Kind: "game"},
-		{Source: "madb", SourceID: "M1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Peburu bichi no hato", Serial: "SHVC-G8", Codes: []string{"2000001000199"}, Kind: "game"},
-		{Source: "madb", SourceID: "M2", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Daibakusho jinse gekijo dokidoki seishun hen", Serial: "SHVC-G8", Codes: []string{"2000001000205"}, Kind: "game"},
+		{Source: "madb", SourceID: "M1", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Peburu bichi no hato", Serial: "SHVC-G8", Codes: []string{"3000001000198"}, Kind: "game"},
+		{Source: "madb", SourceID: "M2", Platform: "snes", Region: catalog.RegionNTSCJ, Title: "Daibakusho jinse gekijo dokidoki seishun hen", Serial: "SHVC-G8", Codes: []string{"3000001000204"}, Kind: "game"},
 	}
 	res := Build(recs, nil, "2026-12-03")
 	codes := map[string]string{}
@@ -521,7 +545,7 @@ func TestBuildDoesNotDragOneLooseTitleWithAnother(t *testing.T) {
 			}
 		}
 	}
-	if codes["2000001000199"] != "new-3d-golf-simulation-pebble-beach-no-hatou-snes" || codes["2000001000205"] != "daibakushou-jinsei-gekijou-dokidoki-seishun-hen-snes" {
+	if codes["3000001000198"] != "new-3d-golf-simulation-pebble-beach-no-hatou-snes" || codes["3000001000204"] != "daibakushou-jinsei-gekijou-dokidoki-seishun-hen-snes" {
 		t.Errorf("codes = %v", codes)
 	}
 }

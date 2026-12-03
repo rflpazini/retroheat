@@ -39,6 +39,9 @@ type Result struct {
 	// (demos, betas, kiosk discs) or that cannot be placed (no title, no
 	// usable platform).
 	Skipped int
+	// NotRetail counts the distinct codes the records carry that no retail
+	// box prints (see retailCode); their records stay, without them.
+	NotRetail int
 }
 
 // sources credits each crawled source in the files built from it.
@@ -74,14 +77,19 @@ func rankOf(source string) int {
 func Build(records []Record, games []catalog.Game, asOf string) Result {
 	var res Result
 	kept := make([]Record, 0, len(records))
+	notRetail := map[string]bool{}
 	for _, r := range records {
-		r, ok := clean(r)
+		r, refused, ok := clean(r)
 		if !ok {
 			res.Skipped++
 			continue
 		}
+		for _, c := range refused {
+			notRetail[c] = true
+		}
 		kept = append(kept, r)
 	}
+	res.NotRetail = len(notRetail)
 	cat := indexCatalog(games)
 	built := group(kept, cat)
 	assignIDs(built, cat)
@@ -99,10 +107,11 @@ var feedsLibrary = map[string]bool{"game": true, "bundle": true}
 // sometimes romanises it at the end of a bundle's title.
 var bundleWording = regexp.MustCompile(`(?i)(\S)\s+d[oō]u?kon?ban$`)
 
-// clean normalizes one record, or reports it unusable.
-func clean(r Record) (Record, bool) {
+// clean normalizes one record, or reports it unusable. The codes it refuses
+// as not retail (retailCode) leave the record and are returned.
+func clean(r Record) (_ Record, notRetail []string, ok bool) {
 	if !feedsLibrary[r.Kind] || !platformRe.MatchString(string(r.Platform)) || CleanTitle(r.Title) == "" {
-		return r, false
+		return r, nil, false
 	}
 	if regionRank(r.Region) == len(regionOrder) {
 		r.Region = ""
@@ -118,12 +127,18 @@ func clean(r Record) (Record, bool) {
 	}
 	var codes []string
 	for _, c := range r.Codes {
-		if n, ok := NormalizeCode(c); ok && !slices.Contains(codes, n) {
-			codes = append(codes, n)
+		n, ok := NormalizeCode(c)
+		if !ok || slices.Contains(codes, n) {
+			continue
 		}
+		if !retailCode(n) {
+			notRetail = append(notRetail, n)
+			continue
+		}
+		codes = append(codes, n)
 	}
 	r.Codes = codes
-	return r, true
+	return r, notRetail, true
 }
 
 // catIndex is the curated catalog as Build consults it.

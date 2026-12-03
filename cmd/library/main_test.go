@@ -14,8 +14,9 @@ import (
 	"testing"
 )
 
-// The codes here are made up: 20… is the range shops number their own goods
-// with, never printed on a retail box.
+// The codes here are made up, in a block no maker is given. Silent Hill 2's
+// is in the 20… range shops number their own goods with: the library refuses
+// such a code from a source, but the curated catalog's own codes stand.
 const catalogYAML = `platform: ps2
 games:
   - id: spider-man-web-of-shadows-ps2
@@ -29,28 +30,28 @@ games:
     variant: black-label
     ebay: {query: "Silent Hill 2 PS2"}
     barcodes:
-      - {code: "2000000000039"}
+      - {code: "0000001000030"}
   - id: silent-hill-3-ps2
     title: "Silent Hill 3"
     ebay: {query: "Silent Hill 3 PS2"}
     barcodes:
-      - {code: "2000000000046"}
+      - {code: "0000001000047"}
 `
 
 // Shaped like the contract's example and the source samples.
-const redumpPS2 = `{"source":"redump","source_id":"27330","url":"http://redump.org/disc/27330/","platform":"ps2","region":"NTSC-U","region_raw":"USA","title":"Spider-Man: Web of Shadows - Amazing Allies Edition","serial":"SLUS-21822","codes":["2000000000015"],"codes_raw":["2 00000 00001 5"],"kind":"game","disc":"1/1"}
-{"source":"redump","source_id":"2","platform":"ps2","region":"NTSC-U","title":"Silent Hill 2","serial":"SLUS-20228","codes":["2000000000039"],"kind":"game"}
-{"source":"redump","source_id":"3","platform":"ps2","region":"NTSC-U","title":"Silent Hill 3","serial":"SLUS-20622","codes":["2000000000046","2000000000039"],"kind":"game"}
-{"source":"redump","source_id":"4","platform":"ps2","region":"NTSC-U","title":"Star Wars: The Clone Wars","serial":"SLUS-20510","codes":["2000000000053"],"kind":"game"}
+const redumpPS2 = `{"source":"redump","source_id":"27330","url":"http://redump.org/disc/27330/","platform":"ps2","region":"NTSC-U","region_raw":"USA","title":"Spider-Man: Web of Shadows - Amazing Allies Edition","serial":"SLUS-21822","codes":["0000001000016"],"codes_raw":["0 00001 00001 6"],"kind":"game","disc":"1/1"}
+{"source":"redump","source_id":"2","platform":"ps2","region":"NTSC-U","title":"Silent Hill 2","serial":"SLUS-20228","codes":["0000001000030"],"kind":"game"}
+{"source":"redump","source_id":"3","platform":"ps2","region":"NTSC-U","title":"Silent Hill 3","serial":"SLUS-20622","codes":["0000001000047","0000001000030"],"kind":"game"}
+{"source":"redump","source_id":"4","platform":"ps2","region":"NTSC-U","title":"Star Wars: The Clone Wars","serial":"SLUS-20510","codes":["0000001000054"],"kind":"game"}
 {"source":"redump","source_id":"5","platform":"ps2","region":"NTSC-U","title":"Memory Manager Plus","kind":"app"}
 `
 
-const vgcollectPS2 = `{"source":"vgcollect","source_id":"26393","platform":"ps2","region":"NTSC-U","title":"Spider-Man: Web of Shadows","serial":"SLUS-21822","codes":["2000000000015"],"kind":"game"}
-{"source":"vgcollect","source_id":"9","platform":"ps2","region":"NTSC-J","title":"Okage","codes":["2000000000060"],"kind":"game"}
+const vgcollectPS2 = `{"source":"vgcollect","source_id":"26393","platform":"ps2","region":"NTSC-U","title":"Spider-Man: Web of Shadows","serial":"SLUS-21822","codes":["0000001000016"],"kind":"game"}
+{"source":"vgcollect","source_id":"9","platform":"ps2","region":"NTSC-J","title":"Okage","codes":["0000001000061","0000000000000"],"kind":"game"}
 `
 
 // The scan job matched one box to Silent Hill 3.
-const scannedJSON = `{"schema":1,"as_of":"2026-12-02","games":[],"codes":{"2000000000077":{"status":"matched","game_id":"silent-hill-3-ps2","checked":"2026-12-02"}}}`
+const scannedJSON = `{"schema":1,"as_of":"2026-12-02","games":[],"codes":{"0000001000078":{"status":"matched","game_id":"silent-hill-3-ps2","checked":"2026-12-02"}}}`
 
 func setup(t *testing.T) (catalogDir, recordsDir, dataDir string) {
 	t.Helper()
@@ -103,6 +104,7 @@ func TestRunBuildsTheLibraryAndReportsCountsOnly(t *testing.T) {
 		"ps2           5         5      5          5        3          1",
 		"skipped 1 records that are not a game or cannot be placed; 0 unreadable lines",
 		"1 codes dropped because two games claimed them",
+		"1 codes dropped as not a retail code",
 		// 3 catalog games and 2 of the library's; the catalog's 3 codes, the
 		// scan's 1 and the library's 3.
 		"would push 5 games (3 in the catalog) and 7 codes: catalog 3, scan 1, redump 2, vgcollect 1",
@@ -171,7 +173,7 @@ func (f *fakeDB) serve(t *testing.T) {
 		f.writes = append(f.writes, table)
 		if f.fail != 0 && table == "library_codes" {
 			w.WriteHeader(f.fail)
-			fmt.Fprint(w, `{"message":"insert or update on table \"library_codes\" violates foreign key constraint","details":"Key (code)=(2000000000015) is not present."}`)
+			fmt.Fprint(w, `{"message":"insert or update on table \"library_codes\" violates foreign key constraint","details":"Key (code)=(0000001000016) is not present."}`)
 			return
 		}
 		var rows []map[string]any
@@ -191,7 +193,7 @@ func (f *fakeDB) serve(t *testing.T) {
 }
 
 // The database already gives Okage's box to another game by a scan.
-const ownedCodes = `[{"code":"2000000000060","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-01T00:00:00Z"}]`
+const ownedCodes = `[{"code":"0000001000061","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-01T00:00:00Z"}]`
 
 func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 	db := &fakeDB{owned: ownedCodes}
@@ -210,16 +212,16 @@ func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 	}
 	// The contract's case: Redump's disc names the catalog's game, with the
 	// serial and region on its box.
-	if c := codes["2000000000015"]; c == nil || c["game_id"] != "spider-man-web-of-shadows-ps2" || c["source"] != "redump" || c["serial"] != "SLUS-21822" || c["region"] != "NTSC-U" {
+	if c := codes["0000001000016"]; c == nil || c["game_id"] != "spider-man-web-of-shadows-ps2" || c["source"] != "redump" || c["serial"] != "SLUS-21822" || c["region"] != "NTSC-U" {
 		t.Errorf("the Redump disc = %v", c)
 	}
 	if c := codes["2000000000022"]; c == nil || c["source"] != "catalog" {
 		t.Errorf("the catalog's code = %v", c)
 	}
-	if c := codes["2000000000077"]; c == nil || c["source"] != "scan" || c["game_id"] != "silent-hill-3-ps2" {
+	if c := codes["0000001000078"]; c == nil || c["source"] != "scan" || c["game_id"] != "silent-hill-3-ps2" {
 		t.Errorf("the scan's code = %v", c)
 	}
-	if _, taken := codes["2000000000060"]; taken {
+	if _, taken := codes["0000001000061"]; taken {
 		t.Error("the push took a code the database gives another game")
 	}
 	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 6 codes") || !strings.Contains(stdout.String(), "1 left to the database's own") {

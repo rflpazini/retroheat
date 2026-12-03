@@ -147,6 +147,7 @@ func report(w io.Writer, res library.Result, bad int) {
 	fmt.Fprintln(w, statsLine("total", total))
 	fmt.Fprintf(w, "skipped %d records that are not a game or cannot be placed; %d unreadable lines\n", res.Skipped, bad)
 	fmt.Fprintf(w, "%d codes dropped because two games claimed them\n", len(res.Conflicts))
+	fmt.Fprintf(w, "%d codes dropped as not a retail code\n", res.NotRetail)
 }
 
 func statsLine(name string, s library.Stats) string {

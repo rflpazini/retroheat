@@ -206,3 +206,25 @@ func gameCode(p catalog.Platform, serial string) string {
 	}
 	return ""
 }
+
+// retailCode reports whether a 13-digit code can be printed on a box a shop
+// sells. A source's barcode field sometimes holds a placeholder (all zeros)
+// or a code GS1 keeps off retail goods: 20-29, and UPC number systems 2 and 4
+// (02, 04), are numbered by the shop itself for in-store and variable-measure
+// items, and 98-99 are coupons. Such a code names whatever the field happened
+// to hold, never the game.
+func retailCode(code string) bool {
+	distinct := map[rune]bool{}
+	for _, r := range code {
+		distinct[r] = true
+	}
+	if len(distinct) <= 2 {
+		return false
+	}
+	for _, p := range []string{"2", "02", "04", "98", "99"} {
+		if strings.HasPrefix(code, p) {
+			return false
+		}
+	}
+	return true
+}
