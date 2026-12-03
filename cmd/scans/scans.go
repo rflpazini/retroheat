@@ -62,10 +62,12 @@ type outcome struct {
 
 // apply records eBay's answer for a code. A product that is a game the
 // catalog has (judged the way the barcode harvest judges products) becomes a
-// matched code; a game the catalog lacks is added as a shelf-only game
-// priced by the code; a product matching several games is left unresolved
-// rather than guessed, with the candidates named for a person.
-func apply(store *scanned.File, games []catalog.Game, res ebay.Resolution, today string) outcome {
+// matched code; a game only the library has (held: its games on the
+// product's platform) is found as that game, the way the library finds a
+// title; any other game is added as a shelf-only game priced by the code,
+// under an id no game holds; a product matching several games is left
+// unresolved rather than guessed, with the candidates named for a person.
+func apply(store *scanned.File, games []catalog.Game, held []library.GameRow, res ebay.Resolution, today string) outcome {
 	product := ebay.Product{Title: res.ProductTitle, GTINs: []string{res.Code}}
 	var candidates []catalog.Game
 	var variants []catalog.Variant
@@ -112,6 +114,25 @@ func apply(store *scanned.File, games []catalog.Game, res ebay.Resolution, today
 		taken[g.ID] = true
 	}
 	for _, g := range store.Games {
+		taken[g.ID] = true
+	}
+	key := library.GameKey(res.Platform, res.Name)
+	var same []string
+	for _, g := range held {
+		if !taken[g.ID] && library.GameKey(g.Platform, g.Title) == key {
+			same = append(same, g.ID)
+		}
+	}
+	switch {
+	case len(same) == 1:
+		// The answer is the database's alone, like the library's own.
+		return outcome{Code: res.Code, Status: scanned.Added, GameID: same[0]}
+	case len(same) > 1:
+		why := "matches several library games: " + strings.Join(same, ", ")
+		store.Codes[res.Code] = scanned.Code{Status: scanned.Unresolved, Reason: why, EPID: res.EPID, Product: res.ProductTitle, Checked: today}
+		return outcome{Code: res.Code, Status: scanned.Unresolved, Note: why}
+	}
+	for _, g := range held {
 		taken[g.ID] = true
 	}
 	id := newID(res, taken)
@@ -161,10 +182,30 @@ func slug(s string) string {
 
 func fold(s string) string { return slug(s) }
 
-// run looks up queued codes until the budget or the queue runs out. A
-// rate-limited eBay stops the run; a code eBay could not answer for stays
-// queued for the next one. Unresolved answers are recorded like any other.
-func lookup(ctx context.Context, src resolver, store *scanned.File, games []catalog.Game, codes []string, budget int, today string) ([]outcome, int, error) {
+// libraryGames reads the library's games on a platform; nil without a
+// database, where there are none to find or to keep clear of.
+type libraryGames func(ctx context.Context, p catalog.Platform) ([]library.GameRow, error)
+
+// lookup asks eBay about queued codes until the budget or the queue runs
+// out. A rate-limited eBay stops the run; a code eBay could not answer for
+// stays queued for the next one. Unresolved answers are recorded like any
+// other. The library's games on a product's platform are read once, the
+// first time eBay names a product there; a failed read stops the run, the
+// code staying queued, since an id minted without them could be one a
+// library game holds.
+func lookup(ctx context.Context, src resolver, read libraryGames, store *scanned.File, games []catalog.Game, codes []string, budget int, today string) ([]outcome, int, error) {
+	held := map[catalog.Platform][]library.GameRow{}
+	heldOn := func(p catalog.Platform) ([]library.GameRow, error) {
+		if rows, ok := held[p]; ok || read == nil {
+			return rows, nil
+		}
+		rows, err := read(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		held[p] = rows
+		return rows, nil
+	}
 	var done []outcome
 	spent := 0
 	for i, code := range codes {
@@ -183,7 +224,11 @@ func lookup(ctx context.Context, src resolver, store *scanned.File, games []cata
 		case err != nil:
 			done = append(done, outcome{Code: code, Note: "eBay did not answer (" + err.Error() + "); asked again next run"})
 		default:
-			done = append(done, apply(store, mergedGames(games, *store), res, today))
+			lib, err := heldOn(res.Platform)
+			if err != nil {
+				return done, len(codes) - i, err
+			}
+			done = append(done, apply(store, mergedGames(games, *store), lib, res, today))
 		}
 	}
 	return done, 0, nil
@@ -256,7 +301,8 @@ func fromDatabase(hits []library.CodeRow, games []catalog.Game, codes []string) 
 
 // toDatabase is what eBay taught, as the library's rows: each game a placed
 // code names (games is the catalog with the scan job's games), then the code,
-// from a scan.
+// from a scan. A code placed on a game only the library has is written
+// alone: that game's row is the library's.
 func toDatabase(looked []outcome, games []catalog.Game, store scanned.File, now string) ([]library.GameRow, []library.CodeRow) {
 	byID := make(map[string]catalog.Game, len(games))
 	for _, g := range games {
@@ -267,6 +313,10 @@ func toDatabase(looked []outcome, games []catalog.Game, store scanned.File, now 
 	written := map[string]bool{}
 	for _, o := range looked {
 		g, ok := byID[o.GameID]
+		if !ok && o.Status == scanned.Added {
+			codeRows = append(codeRows, library.CodeRow{Code: o.Code, GameID: o.GameID, Source: library.SourceScan, UpdatedAt: now})
+			continue
+		}
 		if (o.Status != scanned.Matched && o.Status != scanned.Added) || !ok {
 			continue
 		}

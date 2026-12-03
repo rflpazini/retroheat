@@ -1,7 +1,9 @@
 // Command scans looks up the barcodes people scanned that the catalog did not
 // know, and records what each one is in data/scanned.json: a box of a game
 // the catalog has, a game it lacks (added as a shelf-only entry priced by the
-// code), or a code eBay cannot place, with the reason. The collector serves
+// code), or a code eBay cannot place, with the reason. A box of a game only
+// the library has is that game, under the library's id, and is recorded in
+// the database alone. The collector serves
 // what it finds on its next run, so a box scanned today scans to its game
 // for everyone from then on, without anyone's phone ever calling eBay.
 //
@@ -174,7 +176,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	client := ebay.New(id, secret, opts...)
 
-	looked, waiting, lookErr := lookup(ctx, client, &store, games, todo, *budgetN, today)
+	var held libraryGames
+	if db != nil {
+		held = db.LibraryGamesOn
+	}
+	looked, waiting, lookErr := lookup(ctx, client, held, &store, games, todo, *budgetN, today)
 	if code := finish(looked, waiting); code != 0 {
 		return code
 	}

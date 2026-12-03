@@ -81,7 +81,10 @@ type world struct {
 	codes    []map[string]any
 	lookups  int
 	broken   bool
-	refuse   bool // writes fail, quoting a code
+	refuse   bool   // writes fail, quoting a code
+	held     string // the library's PS2 games, as library_games answers
+	heldRead int    // reads of library_games, each a page at a time
+	heldFail bool   // reading library_games fails
 }
 
 func (wd *world) serve(t *testing.T, queue string) {
@@ -119,6 +122,21 @@ func (wd *world) serve(t *testing.T, queue string) {
 	mux.HandleFunc("/rest/v1/library_games", func(w http.ResponseWriter, r *http.Request) {
 		wd.mu.Lock()
 		defer wd.mu.Unlock()
+		if r.Method == http.MethodGet {
+			if r.URL.Query().Get("offset") == "0" {
+				wd.heldRead++
+			}
+			switch {
+			case wd.heldFail:
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"message":"unavailable"}`)
+			case r.URL.Query().Get("platform") == "eq.ps2" && r.URL.Query().Get("offset") == "0" && wd.held != "":
+				fmt.Fprint(w, wd.held)
+			default:
+				fmt.Fprint(w, `[]`)
+			}
+			return
+		}
 		if wd.refuse {
 			w.WriteHeader(http.StatusConflict)
 			fmt.Fprint(w, `{"message":"conflict on 2000000000060"}`)
@@ -187,6 +205,69 @@ func TestRunAsksTheDatabaseFirstAndRecordsEBaysAnswersThere(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "looked up 3 (1 in the library, no call): 0 matched, 2 added, 1 unresolved; 0 still queued") {
 		t.Errorf("stdout = %s", stdout.String())
+	}
+	noCodes(t, stdout.String(), stderr.String())
+}
+
+// A box eBay names as a game only the library has takes that game's id, and
+// only its code is written: the game's row stays the library's. A library
+// game of another name holding the id eBay's name would get is left alone,
+// and the box's game gets an id of its own. The library's games are read
+// once a platform, however many boxes.
+func TestRunFindsAGameOnlyTheLibraryHasAndMintsAroundOthers(t *testing.T) {
+	for _, c := range []struct {
+		name, held string
+		games      int
+		gameID     string
+	}{
+		{"the library's game", `[{"id":"okage-shadow-king-ps2","title":"Okage: Shadow King","platform":"ps2","region":"NTSC-U","year":2001,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"}]`, 0, "okage-shadow-king-ps2"},
+		{"another game on the id", `[{"id":"okage-shadow-king-ps2","title":"Shadow Hearts","platform":"ps2","region":"NTSC-U","year":2001,"in_catalog":false,"updated_at":"2026-12-01T00:00:00Z"}]`, 1, "okage-shadow-king-pal-ps2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			wd := &world{held: c.held}
+			wd.serve(t, `[{"code":"2000000000060","created_at":"2026-12-03T10:01:00Z"},{"code":"2000000000077","created_at":"2026-12-03T10:02:00Z"}]`)
+			dataDir, catalogDir := scansDirs(t)
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr.String())
+			}
+			if len(wd.games) != c.games || (c.games == 1 && wd.games[0]["id"] != c.gameID) {
+				t.Errorf("games written = %v", wd.games)
+			}
+			if len(wd.codes) != 1 || wd.codes[0]["game_id"] != c.gameID || wd.codes[0]["source"] != "scan" {
+				t.Errorf("codes written = %v", wd.codes)
+			}
+			if wd.heldRead != 1 {
+				t.Errorf("library_games read %d times, want once", wd.heldRead)
+			}
+			store, _ := scanned.Read(dataDir)
+			if _, ok := store.Codes["2000000000060"]; ok == (c.games == 0) {
+				t.Errorf("scanned.json codes = %+v", store.Codes)
+			}
+			if !strings.Contains(stdout.String(), "looked up 2: 0 matched, 1 added, 1 unresolved; 0 still queued") {
+				t.Errorf("stdout = %s", stdout.String())
+			}
+			noCodes(t, stdout.String(), stderr.String())
+		})
+	}
+}
+
+// Without the library's games no id is minted (it could be one a library
+// game holds): the run stops, the box stays queued, and what came before it
+// is kept.
+func TestRunStopsWhenTheLibrarysGamesCannotBeRead(t *testing.T) {
+	wd := &world{heldFail: true}
+	wd.serve(t, `[{"code":"2000000000060","created_at":"2026-12-03T10:01:00Z"}]`)
+	dataDir, catalogDir := scansDirs(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-data", dataDir, "-catalog", catalogDir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, stderr.String())
+	}
+	if len(wd.games)+len(wd.codes) != 0 {
+		t.Errorf("wrote %v and %v", wd.games, wd.codes)
+	}
+	if !strings.Contains(stdout.String(), "1 still queued") || !strings.Contains(stderr.String(), "stopped early") || !strings.Contains(stderr.String(), "503") {
+		t.Errorf("stdout = %s\nstderr = %s", stdout.String(), stderr.String())
 	}
 	noCodes(t, stdout.String(), stderr.String())
 }

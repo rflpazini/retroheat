@@ -696,3 +696,30 @@ func TestAssignIDsBreaksATitleTieByRegion(t *testing.T) {
 		t.Errorf("ids = %s, %s", games[0].game.ID, games[1].game.ID)
 	}
 }
+
+// GameKey is the one way a title names a game on a platform, for a rebuild
+// and for the scan job alike: however a source writes it, with or without an
+// edition label, but never across platforms, and titles with no Latin
+// letters stay apart.
+func TestGameKeyNamesAGameOnAPlatform(t *testing.T) {
+	t.Parallel()
+	same := [][2]string{
+		{"Okage: Shadow King", "Okage - Shadow King"},
+		{"Okage: Shadow King", "The Okage Shadow King: Collector's Edition"},
+		{"Demon's Souls", "Demons Souls"},
+	}
+	for _, p := range same {
+		if GameKey(catalog.PS2, p[0]) != GameKey(catalog.PS2, p[1]) {
+			t.Errorf("%q and %q are one game", p[0], p[1])
+		}
+	}
+	if GameKey(catalog.PS2, "Okage: Shadow King") == GameKey(catalog.PS3, "Okage: Shadow King") {
+		t.Error("one title on two platforms is two games")
+	}
+	if GameKey(catalog.PS2, "Okage: Shadow King") == GameKey(catalog.PS2, "Shadow Hearts") {
+		t.Error("two titles are two games")
+	}
+	if GameKey(catalog.PS2, "テイルズ") == GameKey(catalog.PS2, "ファイナル") {
+		t.Error("titles with no Latin letters collapsed into one game")
+	}
+}

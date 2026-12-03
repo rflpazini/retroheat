@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/rflpazini/retroheat/internal/catalog"
 	"github.com/rflpazini/retroheat/internal/library"
 )
 
@@ -74,6 +75,13 @@ func (s *Supabase) LibraryGames(ctx context.Context, ids []string) ([]library.Ga
 // at a time: the ids people's shelves hold, which a rebuild keeps.
 func (s *Supabase) AllLibraryGames(ctx context.Context) ([]library.GameRow, error) {
 	return readPages[library.GameRow](ctx, s, "library_games", gameColumns, "id", nil)
+}
+
+// LibraryGamesOn returns every game the library holds on platform p, in id
+// order, a page at a time: the games the scan job finds eBay's products
+// among, and the ids it must not mint again.
+func (s *Supabase) LibraryGamesOn(ctx context.Context, p catalog.Platform) ([]library.GameRow, error) {
+	return readPages[library.GameRow](ctx, s, "library_games", gameColumns, "id", url.Values{"platform": {"eq." + string(p)}})
 }
 
 // LibraryCodesFrom returns every code the given sources gave, in code

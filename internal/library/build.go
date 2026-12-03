@@ -575,7 +575,7 @@ func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
 		if _, ok := cat.byID[g.ID]; ok {
 			continue
 		}
-		k := titleKey(g.Platform, g.Title)
+		k := GameKey(g.Platform, g.Title)
 		byTitle[k] = append(byTitle[k], g.ID)
 		platformOf[g.ID] = g.Platform
 		if g.Region != nil {
@@ -614,7 +614,7 @@ func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
 	var byTitleTies, byCodeTies []tie
 	for i, b := range library {
 		n := shares(b)
-		for _, id := range byTitle[titleKey(b.platform, b.game.Title)] {
+		for _, id := range byTitle[GameKey(b.platform, b.game.Title)] {
 			score := 2 * n[id]
 			if regionOfRow[id] == b.game.Region {
 				score++
@@ -639,8 +639,10 @@ func assignIDs(games []*built, cat catIndex, prev Existing) IDs {
 	return counts
 }
 
-// titleKey is how an existing row and a built game are compared by title.
-func titleKey(p catalog.Platform, title string) string {
+// GameKey is how a title names a game on a platform: a rebuild compares an
+// existing row with a built game by it, and the scan job a product eBay
+// names with the library's games, so both find a game the same way.
+func GameKey(p catalog.Platform, title string) string {
 	return string(p) + "|" + keyOf(BaseKey(title), title)
 }
 

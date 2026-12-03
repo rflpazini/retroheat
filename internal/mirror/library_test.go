@@ -256,6 +256,32 @@ func TestLibraryReadsEveryGame(t *testing.T) {
 	}
 }
 
+// The scan job reads one platform's games, to find a game eBay names and
+// to keep clear of the ids they hold.
+func TestLibraryReadsTheGamesOfAPlatform(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	games := append(someGames(), library.GameRow{ID: "okage-shadow-king-ps3", Title: "Okage: Shadow King", Platform: catalog.PS3, UpdatedAt: "2026-12-03T12:00:00Z"})
+	if err := s.UpsertLibraryGames(ctx, games); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LibraryGamesOn(ctx, catalog.PS3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "okage-shadow-king-ps3" || got[0].Title != "Okage: Shadow King" {
+		t.Errorf("LibraryGamesOn(ps3) = %+v", got)
+	}
+	if got, _ := s.LibraryGamesOn(ctx, catalog.PS2); len(got) != 3 {
+		t.Errorf("LibraryGamesOn(ps2) = %d games, want 3", len(got))
+	}
+	f.fail["library_games"] = http.StatusInternalServerError
+	if _, err := s.LibraryGamesOn(ctx, catalog.PS2); err == nil {
+		t.Error("a failed read returned no error")
+	}
+}
+
 func TestLibraryReadsByCodeByGameAndBySource(t *testing.T) {
 	t.Parallel()
 	_, s := newFakeLibrary(t)
