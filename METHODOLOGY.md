@@ -22,6 +22,17 @@ that box: the listings attached to eBay's product for that code, which is a
 tighter match than any keyword search, with the product's name and platform
 as the wider search when the code alone finds too few listings.
 
+A third set of games is known but not tracked: the game library (built by
+`cmd/library` from Redump, VGCollect, the Media Arts Database and the No-Intro
+and Redump DATs, and kept in the database; see `catalog/SCHEMA.md`). It lets
+the scanner name a box of any released game, in every region, and is never
+priced as such. A library game enters the run only when someone keeps or
+saves it on a shelf (the account counts, read once per run; one person is
+enough), and then exactly as a shelf-only entry: weekly, by its title and
+console, never by a barcode. A run that cannot count keeps the shelf-only
+games the last published `catalog.json` carried, so the half-hourly lookups
+never add or drop one.
+
 ## 2. Collecting listings
 
 Each game gets **one** eBay Browse API search per run. The query is the
@@ -67,7 +78,10 @@ A number in the listing has to be the game's number. "Dark Cloud (Sony
 PlayStation 2)" is not Dark Cloud 2, "Silent Hill Origins PlayStation 2" is
 not Silent Hill 2 and "Resistance: Fall of Man (PlayStation 3)" is not
 Resistance 3, so the platform's own name is set aside before the check;
-Nintendo 64 is left alone because its games carry the 64 in their titles. A
+Nintendo 64 is left alone because its games carry the 64 in their titles. On
+the Super Nintendo the console's names that begin with "Super" are set aside
+too, or the console would lend its "Super" to every Super Something game:
+Kirby's Dream Course would share two of Kirby Super Star's three words. A
 two-word title needs both words, since half of "Suikoden Tactics" is how "La
 Pucelle Tactics" would get counted. When a game's title is another game's plus
 one word, half its words always match the other game ("Soul Sacrifice Delta",
@@ -75,9 +89,11 @@ one word, half its words always match the other game ("Soul Sacrifice Delta",
 without it is dropped.
 
 A listing must also name the console, in any spelling sellers use ("PS2",
-"PlayStation 2", "Nintendo 64", "N64", "Game Cube", "PS Vita"). The wider
-search returns the same game on other consoles, and a title that never says
-which console it is for cannot be told apart from them. The literal search
+"PlayStation 2", "Nintendo 64", "N64", "Game Cube", "PS Vita", "SNES",
+"Super Nintendo", "Super Famicom"), but not the NES alone, and not "Super
+Nintendo 64", which is a seller's slip for the N64. The wider search returns
+the same game on other consoles, and a title that never says which console it
+is for cannot be told apart from them. The literal search
 finds a few honest titles that leave the console out, since eBay also matches
 a listing's item specifics; on the 8 October run the rule cost 8 of about 49,600
 kept listings.
@@ -87,7 +103,9 @@ release unless they say otherwise, so for those a title that says Japan, JPN,
 JP, NTSC-J, PAL, European, Korean, Asian, Russian or import is skipped: a
 Japanese Mario Kart 64 complete in box asks a quarter of what the US one does,
 and counting it is as wrong as counting a different game. "Made in Japan" is
-not an import; it is printed on North American cartridges. An entry marked
+not an import; it is printed on North American cartridges. On the Super
+Nintendo, "Super Famicom" and "SFC" count as Japan too: that console was sold
+only there, and its sellers often leave the country out. An entry marked
 `region: PAL` keeps its PAL copies and drops the Japanese ones, which are
 cheaper and sold with exactly those words; an entry marked `region: NTSC-J`,
 for a game that only shipped in Japan, drops PAL copies. The catalog's own
@@ -119,22 +137,23 @@ Every surviving title is then read in a fixed order:
    parts listed out: "box, manual and cart", "w/ box & manual".
 5. **With manual** — "with manual", "w manual", "manual included". On a disc
    platform the disc is in its case, so this is a complete copy. On a
-   cartridge platform (N64, Game Boy, Game Boy Color, Game Boy Advance) the
-   cardboard box is the part collectors pay for, so a cartridge "with manual"
-   only counts as complete when the title also names the box; otherwise it is
+   cartridge platform (Super Nintendo, N64, Game Boy, Game Boy Color, Game
+   Boy Advance) the cardboard box is the part collectors pay for, so a
+   cartridge "with manual" only counts as complete when the title also names
+   the box; otherwise it is
    dropped, since it is worth more than a bare cartridge and much less than a
    boxed one and belongs in neither bucket. "No box" and "box protector" do
    not name a box. On a disc platform "no box" means no case, and is read as
    loose.
 6. **Loose** — "loose", "unboxed".
 7. **Bare cartridge or card** — a title that says nothing about completeness
-   on a cartridge platform (N64 and the Game Boy line) or a card platform (PS
-   Vita) is a loose copy. The box, the case and the manual are where the value
-   is, and a seller who has them says so; on 8 September 2026, 90% of N64
-   listings and 82% of Vita listings were bare, and a third of the N64 catalog
-   could not be priced without them. Bare disc listings are not read this way:
-   a disc with no words is usually the disc in its case, sometimes with the
-   manual, and the two markets differ.
+   on a cartridge platform (Super Nintendo, N64 and the Game Boy line) or a
+   card platform (PS Vita) is a loose copy. The box, the case and the manual
+   are where the value is, and a seller who has them says so; on 8 September
+   2026, 90% of N64 listings and 82% of Vita listings were bare, and a third
+   of the N64 catalog could not be priced without them. Bare disc listings are
+   not read this way: a disc with no words is usually the disc in its case,
+   sometimes with the manual, and the two markets differ.
 8. **Unknown** — dropped.
 
 Unknown listings are dropped rather than guessed. Guessing would bias the
@@ -245,6 +264,9 @@ games needed the wider search (`widened`).
   beside it for reference and left out of the shelf value, because it is
   another market's number.
 - Annotations are hand-written by contributors and are editorial, not data.
+- The library knows what its sources know. Some boxes carry a second barcode
+  no bulk source lists; those still go through the lookup queue. A code two
+  games claim in the sources is dropped rather than guessed.
 - The "on N shelves · wanted by N" line on a game page counts RetroHeat
   accounts, private shelves included, and is a demand signal from a small
   crowd, not a market figure. A count is published only from three people
