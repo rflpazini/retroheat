@@ -114,33 +114,6 @@ func TestResolveCodeAnswersUnresolvedWithoutAFault(t *testing.T) {
 	}
 }
 
-func TestEntriesFoundByBarcodeAreSearchedByIt(t *testing.T) {
-	t.Parallel()
-	c, calls := harvestServer(t, map[string]string{"/buy/browse/v1/item_summary/search": searchByCode})
-	g := catalog.Game{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU,
-		Ebay: catalog.EbayHints{Query: "Silent Hill 2 (ps2, \"playstation 2\")", GTIN: "0000002000107"}}
-	s, err := c.Listings(context.Background(), g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Query != "gtin:0000002000107" || len(s.Listings) != 4 {
-		t.Errorf("sample = %q with %d listings", s.Query, len(s.Listings))
-	}
-	if !c.HasWideSearch(g) {
-		t.Fatal("an entry searched by code should widen to its words")
-	}
-	w, err := c.WideListings(context.Background(), g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(w.Query, "Silent Hill 2") {
-		t.Errorf("wide search %q, want the entry's words", w.Query)
-	}
-	if !strings.Contains((*calls)[0], "gtin=") || !strings.Contains((*calls)[1], "q=") {
-		t.Errorf("calls = %v", *calls)
-	}
-}
-
 func TestRegionOfReadsTheTitleThenTheCode(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

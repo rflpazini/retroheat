@@ -20,7 +20,7 @@ const month = 30 * 24 * time.Hour
 
 var curated = []catalog.Game{
 	{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone,
-		Ebay: catalog.EbayHints{Query: "Silent Hill 2 PS2", Negative: []string{"silent hill 3"}}, Barcodes: []catalog.Barcode{{Code: "000002000107"}}},
+		Ebay: catalog.EbayHints{Query: "Silent Hill 2 PS2", Negative: []string{"silent hill 3"}}},
 	{ID: "silent-hill-3-ps2", Title: "Silent Hill 3", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone,
 		Ebay: catalog.EbayHints{Query: "Silent Hill 3 PS2", Negative: []string{"silent hill 2"}}},
 	{ID: "f-zero-gx-gamecube", Title: "F-Zero GX", Platform: catalog.GameCube, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone,
@@ -40,53 +40,65 @@ func (a answers) ResolveCode(_ context.Context, code string) (ebay.Resolution, e
 	return got.res, got.err
 }
 
-func TestQueueLooksUpEachUnknownCodeOnce(t *testing.T) {
+func TestQueueTakesEachValidCodeOnceInOrder(t *testing.T) {
 	t.Parallel()
-	store := scanned.Empty()
-	store.Codes["0000002000077"] = scanned.Code{Status: scanned.Unresolved, Checked: "2026-11-25"}
-	store.Codes["0000002000152"] = scanned.Code{Status: scanned.Added, GameID: "x-ps3", Checked: "2026-11-01"}
 	got := queue([]string{
-		"4900000000023",  // unknown, Japanese
-		"000002000107",   // already on Silent Hill 2
-		"4900000000023",  // asked twice
-		"0000002000077",  // unresolved a week ago: waits
-		"0000002000152",  // settled
-		"12345",          // not a barcode
-		" 000002000114 ", // unknown, with spaces
-	}, curated, store, now, month)
-	want := []string{"4900000000023", "0000002000114"}
+		"2000000000015",   // first asked
+		"2000000000022",   // second
+		"2000000000015",   // asked twice
+		"12345",           // not a barcode
+		"2000000000010",   // a wrong check digit
+		" 2000000000039 ", // with spaces
+	})
+	want := []string{"2000000000015", "2000000000022", "2000000000039"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("queue = %v, want %v", got, want)
+	}
+}
+
+// A code eBay could not place waits retry before it is asked again; a miss
+// with an unreadable day is asked again rather than forgotten.
+func TestDueWaitsOutARecentMiss(t *testing.T) {
+	t.Parallel()
+	misses := []library.MissRow{
+		{Code: "2000000000015", Checked: "2026-11-25"},
+		{Code: "2000000000022", Checked: "2026-10-01"},
+		{Code: "2000000000039", Checked: "yesterday"},
+	}
+	got := due([]string{"2000000000015", "2000000000022", "2000000000039", "2000000000046"}, misses, now, month)
+	if want := "2000000000022,2000000000039,2000000000046"; strings.Join(got, ",") != want {
+		t.Errorf("due = %v, want %s", got, want)
 	}
 }
 
 func TestApplyMatchesACuratedGameAndKeepsTheEdition(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
-	o := apply(&store, curated, nil, ebay.Resolution{Code: "0000002000114", EPID: "9190", ProductTitle: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)",
-		Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantGreatestHits, Region: catalog.RegionNTSCU}, "2026-12-02")
-	if o.Status != scanned.Matched || o.GameID != "silent-hill-2-ps2" {
-		t.Fatalf("outcome = %+v, want a match to Silent Hill 2", o)
-	}
-	c := store.Codes["0000002000114"]
-	if c.Variant != catalog.VariantGreatestHits || c.EPID != "9190" || c.Checked != "2026-12-02" {
-		t.Errorf("recorded %+v", c)
+	o := apply(&store, curated, nil, ebay.Resolution{Code: "2000000000015", EPID: "9190", ProductTitle: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)",
+		Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantGreatestHits, Region: catalog.RegionNTSCU})
+	if o.Status != matched || o.GameID != "silent-hill-2-ps2" || o.Variant != catalog.VariantGreatestHits {
+		t.Fatalf("outcome = %+v, want a Greatest Hits match to Silent Hill 2", o)
 	}
 	if len(store.Games) != 0 {
 		t.Error("a match must not add a game")
+	}
+	o = apply(&store, curated, nil, ebay.Resolution{Code: "2000000000022", ProductTitle: "Silent Hill 2 (PlayStation 2, 2001)",
+		Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantNone, Region: catalog.RegionNTSCU})
+	if o.Status != matched || o.Variant != "" {
+		t.Errorf("the game's own edition = %+v, want no variant", o)
 	}
 }
 
 func TestApplyAddsAGameTheCatalogLacks(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
-	o := apply(&store, curated, nil, ebay.Resolution{Code: "4900000000023", EPID: "42", ProductTitle: "Battle Stadium D.O.N (Nintendo GameCube, 2006)",
-		Name: "Battle Stadium D.O.N", Platform: catalog.GameCube, Variant: catalog.VariantNone, Region: catalog.RegionNTSCJ, Year: 2006}, "2026-12-02")
-	if o.Status != scanned.Added || o.GameID != "battle-stadium-d-o-n-gamecube" {
+	o := apply(&store, curated, nil, ebay.Resolution{Code: "2000000000060", EPID: "42", ProductTitle: "Battle Stadium D.O.N (Nintendo GameCube, 2006)",
+		Name: "Battle Stadium D.O.N", Platform: catalog.GameCube, Variant: catalog.VariantNone, Region: catalog.RegionNTSCJ, Year: 2006})
+	if o.Status != added || o.GameID != "battle-stadium-d-o-n-gamecube" {
 		t.Fatalf("outcome = %+v", o)
 	}
 	g := store.Games[0]
-	if g.Region != catalog.RegionNTSCJ || g.GTIN != "4900000000023" || g.Year != 2006 || !strings.Contains(g.Query, `(gamecube, "game cube")`) {
+	if g.Region != catalog.RegionNTSCJ || g.Year != 2006 || !strings.Contains(g.Query, `(gamecube, "game cube")`) {
 		t.Errorf("added %+v", g)
 	}
 	// The merged catalog must still be valid for the collector to run.
@@ -102,7 +114,7 @@ func TestAddedGamesSearchTheirConsoleByEveryName(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
 	apply(&store, curated, nil, ebay.Resolution{Code: "0000000000017", EPID: "7", ProductTitle: "Super Metroid (Super Nintendo, 1994)",
-		Name: "Super Metroid", Platform: catalog.SNES, Variant: catalog.VariantNone, Region: catalog.RegionNTSCU, Year: 1994}, "2026-12-02")
+		Name: "Super Metroid", Platform: catalog.SNES, Variant: catalog.VariantNone, Region: catalog.RegionNTSCU, Year: 1994})
 	if len(store.Games) != 1 || store.Games[0].Query != `Super Metroid (snes, "super nintendo")` {
 		t.Errorf("added %+v, want the query Super Metroid (snes, \"super nintendo\")", store.Games)
 	}
@@ -115,9 +127,9 @@ func TestApplyNeverGuessesBetweenTwoGames(t *testing.T) {
 		{ID: "silent-hill-origins-ps2", Title: "Silent Hill Origins", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone, Ebay: catalog.EbayHints{Query: "Silent Hill Origins PS2"}},
 	}
 	store := scanned.Empty()
-	o := apply(&store, loose, nil, ebay.Resolution{Code: "0000002009018", ProductTitle: "Silent Hill Collection Origins (PlayStation 2, 2008)",
-		Name: "Silent Hill Collection Origins", Platform: catalog.PS2, Region: catalog.RegionNTSCU}, "2026-12-02")
-	if o.Status != scanned.Unresolved || !strings.Contains(o.Note, "silent-hill-ps2") || !strings.Contains(o.Note, "silent-hill-origins-ps2") {
+	o := apply(&store, loose, nil, ebay.Resolution{Code: "2000000000077", ProductTitle: "Silent Hill Collection Origins (PlayStation 2, 2008)",
+		Name: "Silent Hill Collection Origins", Platform: catalog.PS2, Region: catalog.RegionNTSCU})
+	if o.Status != unresolved || !strings.Contains(o.Note, "silent-hill-ps2") || !strings.Contains(o.Note, "silent-hill-origins-ps2") {
 		t.Errorf("outcome = %+v, want the candidates named and nothing matched", o)
 	}
 }
@@ -134,12 +146,12 @@ func TestApplyFindsAGameOnlyTheLibraryHas(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
 	held := []library.GameRow{{ID: "okage-shadow-king-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2}}
-	o := apply(&store, curated, held, okage, "2026-12-02")
-	if o.Status != scanned.Added || o.GameID != "okage-shadow-king-ps2" {
+	o := apply(&store, curated, held, okage)
+	if o.Status != added || o.GameID != "okage-shadow-king-ps2" {
 		t.Fatalf("outcome = %+v, want the library's game", o)
 	}
-	if len(store.Games) != 0 || len(store.Codes) != 0 {
-		t.Errorf("scanned.json got %+v and %+v", store.Games, store.Codes)
+	if len(store.Games) != 0 {
+		t.Errorf("scanned.json got %+v", store.Games)
 	}
 }
 
@@ -150,8 +162,8 @@ func TestApplyMintsAroundALibraryGameOfAnotherName(t *testing.T) {
 	t.Parallel()
 	store := scanned.Empty()
 	held := []library.GameRow{{ID: "okage-shadow-king-ps2", Title: "Shadow Hearts", Platform: catalog.PS2}}
-	o := apply(&store, curated, held, okage, "2026-12-02")
-	if o.Status != scanned.Added || o.GameID != "okage-shadow-king-2-ps2" {
+	o := apply(&store, curated, held, okage)
+	if o.Status != added || o.GameID != "okage-shadow-king-2-ps2" {
 		t.Fatalf("outcome = %+v, want a new id", o)
 	}
 	if len(store.Games) != 1 || store.Games[0].ID != "okage-shadow-king-2-ps2" || store.Games[0].Title != "Okage - Shadow King" {
@@ -168,12 +180,12 @@ func TestApplyNeverGuessesBetweenTwoLibraryGames(t *testing.T) {
 		{ID: "okage-shadow-king-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2},
 		{ID: "okage-shadow-king-ntsc-j-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2},
 	}
-	o := apply(&store, curated, held, okage, "2026-12-02")
-	if o.Status != scanned.Unresolved || !strings.Contains(o.Note, "okage-shadow-king-ps2") || !strings.Contains(o.Note, "okage-shadow-king-ntsc-j-ps2") {
+	o := apply(&store, curated, held, okage)
+	if o.Status != unresolved || !strings.Contains(o.Note, "okage-shadow-king-ps2") || !strings.Contains(o.Note, "okage-shadow-king-ntsc-j-ps2") {
 		t.Errorf("outcome = %+v, want both named and nothing found", o)
 	}
-	if len(store.Games) != 0 || store.Codes[okage.Code].Status != scanned.Unresolved {
-		t.Errorf("store = %+v %+v", store.Games, store.Codes)
+	if len(store.Games) != 0 {
+		t.Errorf("added %+v", store.Games)
 	}
 }
 
@@ -196,75 +208,77 @@ func TestNewIDStaysUniqueAndValid(t *testing.T) {
 func TestLookupSpendsTheBudgetAndStopsWhenRateLimited(t *testing.T) {
 	t.Parallel()
 	src := answers{
-		"0000002000114": {res: ebay.Resolution{Code: "0000002000114", ProductTitle: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantGreatestHits}},
-		"0000002000152": {err: provider.ErrRateLimited},
+		"2000000000015": {res: ebay.Resolution{Code: "2000000000015", ProductTitle: "Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantGreatestHits}},
+		"2000000000039": {err: provider.ErrRateLimited},
 	}
 	store := scanned.Empty()
-	done, waiting, err := lookup(context.Background(), src, nil, &store, curated, []string{"0000002000114", "0000002000077", "0000002000152", "4900000000023"}, 4, "2026-12-02")
+	done, waiting, err := lookup(context.Background(), src, nil, &store, curated, []string{"2000000000015", "2000000000022", "2000000000039", "2000000000046"}, 4)
 	if err != nil || len(done) != 2 || waiting != 2 {
 		t.Fatalf("budget 4: done %d, waiting %d, err %v; want 2 lookups, 2 left", len(done), waiting, err)
 	}
-	if store.Codes["0000002000077"].Status != scanned.Unresolved {
-		t.Error("an unresolved answer is recorded like any other")
+	if done[1].Status != unresolved || done[1].Note == "" {
+		t.Errorf("an unresolved answer is kept with its reason: %+v", done[1])
 	}
 
-	store = scanned.Empty()
-	done, waiting, err = lookup(context.Background(), src, nil, &store, curated, []string{"0000002000152", "4900000000023"}, 100, "2026-12-02")
+	done, waiting, err = lookup(context.Background(), src, nil, &store, curated, []string{"2000000000039", "2000000000046"}, 100)
 	if !errors.Is(err, provider.ErrRateLimited) || len(done) != 0 || waiting != 2 {
 		t.Errorf("rate limited: done %d, waiting %d, err %v", len(done), waiting, err)
 	}
-	if _, ok := store.Codes["0000002000152"]; ok {
-		t.Error("a code eBay did not answer for must stay queued, not recorded")
+
+	src["2000000000053"] = struct {
+		res ebay.Resolution
+		err error
+	}{err: errors.New("ebay search by code 2000000000053: 500")}
+	done, _, err = lookup(context.Background(), src, nil, &store, curated, []string{"2000000000053"}, 100)
+	if err != nil || len(done) != 1 || done[0].Status != "" {
+		t.Errorf("a code eBay did not answer for stays queued, recorded nowhere: %+v, %v", done, err)
 	}
 }
 
 func TestParseCodesReadsPriceChecksListOrPlainLines(t *testing.T) {
 	t.Parallel()
-	csv := "barcode,game_id,title\n0000002000107,silent-hill-2-ps2,Silent Hill 2\n4900000000023,,\n"
+	csv := "barcode,game_id,title\n2000000000015,silent-hill-2-ps2,Silent Hill 2\n2000000000022,,\n"
 	got, err := parseCodes(strings.NewReader(csv))
-	if err != nil || strings.Join(got, ",") != "0000002000107,4900000000023" {
+	if err != nil || strings.Join(got, ",") != "2000000000015,2000000000022" {
 		t.Errorf("csv: %v, %v", got, err)
 	}
-	got, err = parseCodes(strings.NewReader("000002000107\n\n4900000000023\n"))
-	if err != nil || strings.Join(got, ",") != "000002000107,4900000000023" {
+	got, err = parseCodes(strings.NewReader("2000000000015\n\n2000000000022\n"))
+	if err != nil || strings.Join(got, ",") != "2000000000015,2000000000022" {
 		t.Errorf("lines: %v, %v", got, err)
 	}
 }
 
-// A matched box keeps the edition eBay printed on it; outcomes with no game
-// write nothing.
-func TestToDatabaseWritesEachPlacedCodeAndItsGame(t *testing.T) {
+// A placed box keeps the edition eBay printed on it, with its game; a code
+// eBay could not place is a miss of the day, with why; a code eBay did not
+// answer for is written nowhere, so it is asked again next run.
+func TestToDatabaseWritesEachAnswer(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU, Variant: catalog.VariantNone}}
-	store := scanned.File{Codes: map[string]scanned.Code{
-		"2000000000015": {Status: scanned.Matched, GameID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
-		"2000000000022": {Status: scanned.Matched, GameID: "silent-hill-2-ps2"},
-	}}
 	looked := []outcome{
-		{Code: "2000000000015", Status: scanned.Matched, GameID: "silent-hill-2-ps2"},
-		{Code: "2000000000022", Status: scanned.Matched, GameID: "silent-hill-2-ps2"},
-		{Code: "2000000000039", Status: scanned.Unresolved},
-		{Code: "2000000000046"},
+		{Code: "2000000000015", Status: matched, GameID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
+		{Code: "2000000000022", Status: matched, GameID: "silent-hill-2-ps2"},
+		{Code: "2000000000039", Status: unresolved, Note: "no product"},
+		{Code: "2000000000046", Note: "eBay did not answer"},
+		{Code: "2000000000053", Status: matched, GameID: "a-game-nobody-has-ps2"},
 	}
-	gameRows, codeRows := toDatabase(looked, games, store, "2026-12-03T12:00:00Z")
+	gameRows, codeRows, missRows := toDatabase(looked, games, "2026-12-03T12:00:00Z", "2026-12-03")
 	if len(gameRows) != 1 || gameRows[0].ID != "silent-hill-2-ps2" || !gameRows[0].InCatalog {
 		t.Errorf("games = %+v", gameRows)
 	}
 	if len(codeRows) != 2 || codeRows[0].Variant == nil || *codeRows[0].Variant != catalog.VariantGreatestHits || codeRows[1].Variant != nil || codeRows[1].Source != "scan" {
 		t.Errorf("codes = %+v", codeRows)
 	}
+	if len(missRows) != 1 || missRows[0].Code != "2000000000039" || missRows[0].Checked != "2026-12-03" || *missRows[0].Reason != "no product" {
+		t.Errorf("misses = %+v", missRows)
+	}
 }
 
 // A box found as a game only the library has writes its code alone: the
-// game's row is the library's, title, region and year. A match names a
-// game the job knows, so one naming a game nobody has writes nothing.
+// game's row is the library's, title, region and year.
 func TestToDatabaseLeavesALibraryGamesRowAlone(t *testing.T) {
 	t.Parallel()
-	looked := []outcome{
-		{Code: "2000000000060", Status: scanned.Added, GameID: "okage-shadow-king-ps2"},
-		{Code: "2000000000053", Status: scanned.Matched, GameID: "a-game-nobody-has-ps2"},
-	}
-	gameRows, codeRows := toDatabase(looked, curated, scanned.Empty(), "2026-12-03T12:00:00Z")
+	looked := []outcome{{Code: "2000000000060", Status: added, GameID: "okage-shadow-king-ps2"}}
+	gameRows, codeRows, _ := toDatabase(looked, curated, "2026-12-03T12:00:00Z", "2026-12-03")
 	if len(gameRows) != 0 {
 		t.Errorf("games = %+v, want none", gameRows)
 	}
@@ -288,7 +302,7 @@ func TestLookupReadsTheLibrarysGamesOnceAPlatform(t *testing.T) {
 		return []library.GameRow{{ID: "okage-shadow-king-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2}}, nil
 	}
 	store := scanned.Empty()
-	done, _, err := lookup(context.Background(), src, read, &store, curated, []string{"2000000000060", "2000000000084", "2000000000077", "2000000000091"}, 100, "2026-12-02")
+	done, _, err := lookup(context.Background(), src, read, &store, curated, []string{"2000000000060", "2000000000084", "2000000000077", "2000000000091"}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

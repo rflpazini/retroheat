@@ -1,19 +1,27 @@
-// Command barcodes fills each catalog entry's barcodes from eBay's catalog,
-// so the site's scanner can tell which game a box is.
+// Command barcodes finds the codes printed on each catalog entry's box in
+// eBay's catalog, so the site's scanner can tell which game a box is, and
+// keeps them in the database: library_codes, the only place barcodes live.
 //
 // A listing on eBay is often attached to an eBay product, one per edition,
 // and the product carries the codes printed on that edition's box. For every
 // entry the command runs the entry's own search, tallies the products of the
 // listings the classifier keeps, reads each well-attested product once, and
-// writes the codes into the entry. Reprints an entry keeps out of its prices
-// (Greatest Hits and the like) get a search of their own, so their boxes scan
-// too. With -reports it instead reviews the pairings people made by hand in
-// the scanner, checking each against eBay before it joins the catalog.
+// stores the codes as the catalog's. Reprints an entry keeps out of its
+// prices (Greatest Hits and the like) get a search of their own, so their
+// boxes scan too. With -reports it instead reviews the pairings people made
+// by hand in the scanner, checking each against eBay before it is stored as
+// a report's; with -rejudge it takes out, with no call, the codes today's
+// rules turn down.
+//
+// It needs the database (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, the
+// service role), and looks after the codes the catalog and reports gave
+// there, never the scans' or the public sources'. What it prints never names
+// a code: every line goes through library.Redacting.
 //
 // Searches and item reads draw on the same daily Browse quota as the
 // collector, so by default a run spends only what is left after the next
-// collector run's share, and remembers what it learned in -cache so the next
-// day carries on where this one stopped.
+// collector run's share, and remembers what it learned in -cache (a local
+// file, never committed) so the next day carries on where this one stopped.
 package main
 
 import (
@@ -23,6 +31,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,12 +42,13 @@ import (
 
 	"github.com/rflpazini/retroheat/internal/budget"
 	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/provider"
 	"github.com/rflpazini/retroheat/internal/provider/ebay"
 )
 
-func main() { os.Exit(run()) }
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 // cacheSchema changes when the cache's shape does; an older cache is
 // ignored rather than misread.
@@ -54,63 +64,92 @@ type cacheFile struct {
 // one bad answer is that game's problem, a run of them is eBay's.
 const failuresInARow = 5
 
-func run() int {
+func run(args []string, stdout, stderr io.Writer) int {
+	stdout, stderr = library.Redacting(stdout), library.Redacting(stderr)
+	fs := flag.NewFlagSet("barcodes", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	var (
-		catalogDir  = flag.String("catalog", "./catalog", "directory holding the game catalog")
-		platforms   = flag.String("platforms", "", "comma-separated platforms to process (default: all)")
-		onlyIDs     = flag.String("only", "", "comma-separated entry ids to process")
-		limit       = flag.Int("limit", 0, "ask eBay about at most this many entries (0: no limit), for a pilot; remembered answers do not count")
-		force       = flag.Bool("force", false, "ask again about entries that already list barcodes; codes are only ever added (-rejudge removes)")
-		dryRun      = flag.Bool("dry-run", false, "ask eBay and report, but do not edit the catalog")
-		budgetN     = flag.Int("budget", 0, "most Browse calls to spend (0: what is left today minus -reserve)")
-		reserve     = flag.Int("reserve", -1, "calls to leave for the collector when -budget is 0 (-1: a catalog's worth for every scheduled scrape that has not finished since the quota reset)")
-		repo        = flag.String("repo", "", "GitHub owner/name whose scrape history says which runs are done (default: the checkout's origin)")
-		minListings = flag.Int("min-listings", 3, "kept listings a product needs before its codes are trusted")
-		maxProducts = flag.Int("max-products", 4, "most products read per search")
-		cachePath   = flag.String("cache", "./.cache/barcodes.json", "what earlier runs learned, so a run can resume")
-		reports     = flag.Bool("reports", false, "review the pairings people made in the scanner instead of harvesting")
-		rejudgeOnly = flag.Bool("rejudge", false, "re-check the catalog's codes against the products in -cache, with no calls, and drop the ones today's rules turn down")
-		verbose     = flag.Bool("v", false, "print every entry, including those with no codes and rejected products")
+		catalogDir  = fs.String("catalog", "./catalog", "directory holding the game catalog")
+		platforms   = fs.String("platforms", "", "comma-separated platforms to process (default: all)")
+		onlyIDs     = fs.String("only", "", "comma-separated entry ids to process")
+		limit       = fs.Int("limit", 0, "ask eBay about at most this many entries (0: no limit), for a pilot; remembered answers do not count")
+		force       = fs.Bool("force", false, "ask again about entries that already have codes; codes are only ever added (-rejudge removes)")
+		dryRun      = fs.Bool("dry-run", false, "ask eBay and report, but write nothing to the database")
+		budgetN     = fs.Int("budget", 0, "most Browse calls to spend (0: what is left today minus -reserve)")
+		reserve     = fs.Int("reserve", -1, "calls to leave for the collector when -budget is 0 (-1: a catalog's worth for every scheduled scrape that has not finished since the quota reset)")
+		repo        = fs.String("repo", "", "GitHub owner/name whose scrape history says which runs are done (default: the checkout's origin)")
+		minListings = fs.Int("min-listings", 3, "kept listings a product needs before its codes are trusted")
+		maxProducts = fs.Int("max-products", 4, "most products read per search")
+		cachePath   = fs.String("cache", "./.cache/barcodes.json", "what earlier runs learned, so a run can resume")
+		reports     = fs.Bool("reports", false, "review the pairings people made in the scanner instead of harvesting")
+		rejudgeOnly = fs.Bool("rejudge", false, "re-check the stored codes against the products in -cache, with no calls, and drop the ones today's rules turn down")
+		verbose     = fs.Bool("v", false, "print every entry, including those with no codes and rejected products")
 	)
-	flag.Parse()
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 	if *budgetN < 0 || *limit < 0 || *minListings < 1 || *maxProducts < 1 {
-		fmt.Fprintln(os.Stderr, "barcodes: -budget and -limit cannot be negative, and -min-listings and -max-products must be at least 1")
+		fmt.Fprintln(stderr, "barcodes: -budget and -limit cannot be negative, and -min-listings and -max-products must be at least 1")
 		return 2
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	games, err := catalog.Load(*catalogDir)
+	curated, err := catalog.Load(*catalogDir)
 	if err == nil {
-		err = catalog.Validate(games)
+		err = catalog.Validate(curated)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "barcodes: catalog:", err)
+		fmt.Fprintln(stderr, "barcodes: catalog:", err)
 		return 2
+	}
+
+	url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
+	if url == "" || key == "" {
+		fmt.Fprintln(stderr, "barcodes: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (Project Settings → API → service_role): the catalog's codes live in the database")
+		return 2
+	}
+	db := mirror.NewSupabase(url, key)
+	had, err := db.LibraryCodesFrom(ctx, curatedSources...)
+	if err != nil {
+		fmt.Fprintln(stderr, "barcodes: the database's codes were not read:", err)
+		return 1
+	}
+	games := library.WithCodes(curated, had)
+
+	// save stores what a run decided, unless it is a dry run.
+	save := func(codes map[string][]catalog.Barcode, source string) error {
+		if *dryRun || len(codes) == 0 {
+			return nil
+		}
+		stored, removed, err := saveCodes(ctx, db, games, had, codes, source, time.Now().UTC().Format(time.RFC3339))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "stored %d codes for %d entries; removed %d\n", stored, len(codes), removed)
+		return nil
 	}
 
 	if *rejudgeOnly {
 		cache := loadCache(*cachePath)
 		codes, dropped := rejudge(games, cache.Products)
 		for _, d := range dropped {
-			fmt.Println(d)
+			fmt.Fprintln(stdout, d)
 		}
-		fmt.Printf("%d codes dropped from %d entries\n", len(dropped), len(codes))
+		fmt.Fprintf(stdout, "%d codes dropped from %d entries\n", len(dropped), len(codes))
 		if *dryRun {
 			return 0
 		}
-		if len(codes) > 0 {
-			if err := writeBarcodes(*catalogDir, games, codes); err != nil {
-				fmt.Fprintln(os.Stderr, "barcodes:", err)
-				return 1
-			}
+		if err := save(codes, library.SourceCatalog); err != nil {
+			fmt.Fprintln(stderr, "barcodes:", err)
+			return 1
 		}
-		// The remembered answers follow the catalog, or the next harvest
+		// The remembered answers follow the database, or the next harvest
 		// would hand the dropped codes straight back.
 		pruneCache(cache, games)
 		if err := saveCache(*cachePath, cache); err != nil {
-			fmt.Fprintln(os.Stderr, "barcodes: cache:", err)
+			fmt.Fprintln(stderr, "barcodes: cache:", err)
 			return 1
 		}
 		return 0
@@ -118,7 +157,7 @@ func run() int {
 
 	id, secret := os.Getenv("EBAY_CLIENT_ID"), os.Getenv("EBAY_CLIENT_SECRET")
 	if id == "" || secret == "" {
-		fmt.Fprintln(os.Stderr, "barcodes: set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET")
+		fmt.Fprintln(stderr, "barcodes: set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET")
 		return 2
 	}
 	var opts []ebay.Option
@@ -131,7 +170,7 @@ func run() int {
 	if calls == 0 {
 		left, reset, err := client.CallsLeft(ctx)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "barcodes:", err, "(pass -budget to set it by hand)")
+			fmt.Fprintln(stderr, "barcodes:", err, "(pass -budget to set it by hand)")
 			return 1
 		}
 		keep := *reserve
@@ -139,11 +178,11 @@ func run() int {
 			now := time.Now()
 			finished, err := scrapeHistory(ctx, *repo, *catalogDir, quotaDayStart(now, reset))
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "barcodes: cannot tell which of today's scrapes have run (%v), so both count as still to come\n", err)
+				fmt.Fprintf(stderr, "barcodes: cannot tell which of today's scrapes have run (%v), so both count as still to come\n", err)
 			}
 			due := scrapesDue(now, reset, finished)
 			keep = due * (len(games) + perRunMargin)
-			fmt.Fprintf(os.Stderr, "barcodes: %d scheduled scrape(s) still to run before the quota resets\n", due)
+			fmt.Fprintf(stderr, "barcodes: %d scheduled scrape(s) still to run before the quota resets\n", due)
 		}
 		calls = left - keep
 		if calls <= 0 {
@@ -151,20 +190,20 @@ func run() int {
 			if !reset.IsZero() {
 				when = reset.Local().Format("Mon 15:04")
 			}
-			fmt.Fprintf(os.Stderr, "barcodes: %d Browse calls left today and the collector needs %d; try after %s\n", left, keep, when)
+			fmt.Fprintf(stderr, "barcodes: %d Browse calls left today and the collector needs %d; try after %s\n", left, keep, when)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "barcodes: %d calls left today, %d kept for the collector, spending at most %d\n", left, keep, calls)
+		fmt.Fprintf(stderr, "barcodes: %d calls left today, %d kept for the collector, spending at most %d\n", left, keep, calls)
 	}
 	b := budget.New(calls)
 
 	if *reports {
-		return runReports(ctx, client, games, *catalogDir, b, *dryRun)
+		return runReports(ctx, client, db, games, b, save, stdout, stderr)
 	}
 
 	todo, err := selectGames(games, *platforms, *onlyIDs, *force)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "barcodes:", err)
+		fmt.Fprintln(stderr, "barcodes:", err)
 		return 2
 	}
 
@@ -173,7 +212,7 @@ func run() int {
 	// never pays for the same answers twice.
 	defer func() {
 		if err := saveCache(*cachePath, cache); err != nil {
-			fmt.Fprintln(os.Stderr, "barcodes: cache:", err)
+			fmt.Fprintln(stderr, "barcodes: cache:", err)
 		}
 	}()
 	carrying := carriedBy(cache.Products)
@@ -199,15 +238,15 @@ func run() int {
 		f, err := harvestGame(ctx, client, g, b, cache.Products, s)
 		if errors.Is(err, errBudget) || errors.Is(err, provider.ErrRateLimited) || ctx.Err() != nil {
 			stopped = cmp.Or(ctx.Err(), err)
-			fmt.Fprintf(os.Stderr, "barcodes: stopped at %s (%d of %d): %v\n", g.ID, i+1, len(todo), stopped)
+			fmt.Fprintf(stderr, "barcodes: stopped at %s (%d of %d): %v\n", g.ID, i+1, len(todo), stopped)
 			break
 		}
 		if err != nil {
 			failed++
-			fmt.Fprintf(os.Stderr, "barcodes: %s: %v; asked again next run\n", g.ID, err)
+			fmt.Fprintf(stderr, "barcodes: %s: %v; asked again next run\n", g.ID, err)
 			if failed == failuresInARow {
 				stopped = err
-				fmt.Fprintf(os.Stderr, "barcodes: %d games in a row failed; stopping\n", failed)
+				fmt.Fprintf(stderr, "barcodes: %d games in a row failed; stopping\n", failed)
 				break
 			}
 			continue
@@ -219,42 +258,34 @@ func run() int {
 		}
 		if asked%10 == 0 {
 			if err := saveCache(*cachePath, cache); err != nil {
-				fmt.Fprintln(os.Stderr, "barcodes: cache:", err)
+				fmt.Fprintln(stderr, "barcodes: cache:", err)
 				return 1
 			}
 		}
 	}
 
 	codes, conflicts := assign(games, harvested)
-	report(os.Stdout, todo, harvested, codes, conflicts, b.Used(), *verbose)
+	report(stdout, todo, harvested, codes, conflicts, b.Used(), *verbose)
 
-	if !*dryRun && len(codes) > 0 {
-		if err := writeBarcodes(*catalogDir, games, codes); err != nil {
-			fmt.Fprintln(os.Stderr, "barcodes:", err)
-			return 1
-		}
-		fmt.Printf("\nwrote barcodes for %d entries; run `collector -catalog-only` to publish data/barcodes.json\n", len(codes))
+	if err := save(codes, library.SourceCatalog); err != nil {
+		fmt.Fprintln(stderr, "barcodes:", err)
+		return 1
 	}
 	switch {
 	case errors.Is(stopped, errBudget):
-		fmt.Println("\nthe day's share is spent; run again after the quota resets and it carries on from -cache")
+		fmt.Fprintln(stdout, "\nthe day's share is spent; run again after the quota resets and it carries on from -cache")
 	case errors.Is(stopped, provider.ErrRateLimited):
-		fmt.Println("\neBay is rate limiting; run again later and it carries on from -cache")
+		fmt.Fprintln(stdout, "\neBay is rate limiting; run again later and it carries on from -cache")
 	case stopped != nil:
 		return 1
 	}
 	return 0
 }
 
-func runReports(ctx context.Context, src source, games []catalog.Game, catalogDir string, b *budget.Budget, dryRun bool) int {
-	url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
-	if url == "" || key == "" {
-		fmt.Fprintln(os.Stderr, "barcodes: -reports needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (Project Settings → API → service_role)")
-		return 2
-	}
-	rs, err := mirror.NewSupabase(url, key).BarcodeReports(ctx)
+func runReports(ctx context.Context, src source, db *mirror.Supabase, games []catalog.Game, b *budget.Budget, save func(map[string][]catalog.Barcode, string) error, stdout, stderr io.Writer) int {
+	rs, err := db.BarcodeReports(ctx)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "barcodes:", err)
+		fmt.Fprintln(stderr, "barcodes:", err)
 		return 1
 	}
 	// A stop part-way (budget, rate limit, interrupt) keeps what was
@@ -262,28 +293,24 @@ func runReports(ctx context.Context, src source, games []catalog.Game, catalogDi
 	accepted, notes, err := review(ctx, src, games, rs, b)
 	partial := errors.Is(err, errBudget) || errors.Is(err, provider.ErrRateLimited) || ctx.Err() != nil
 	if err != nil && !partial {
-		fmt.Fprintln(os.Stderr, "barcodes:", err)
+		fmt.Fprintln(stderr, "barcodes:", err)
 		return 1
 	}
 	n := 0
 	for _, bcs := range accepted {
 		n += len(bcs)
 	}
-	fmt.Printf("%d pairings from people, %d codes confirmed, %d calls spent\n", len(rs), n, b.Used())
+	fmt.Fprintf(stdout, "%d pairings from people, %d codes confirmed, %d calls spent\n", len(rs), n, b.Used())
 	for _, note := range notes {
-		fmt.Println("  ", note)
+		fmt.Fprintln(stdout, "  ", note)
 	}
 	if partial {
-		fmt.Printf("stopped part-way (%v); the rest wait for the next run\n", err)
+		fmt.Fprintf(stdout, "stopped part-way (%v); the rest wait for the next run\n", err)
 	}
-	if dryRun || len(accepted) == 0 {
-		return 0
-	}
-	if err := writeBarcodes(catalogDir, games, withExisting(games, accepted)); err != nil {
-		fmt.Fprintln(os.Stderr, "barcodes:", err)
+	if err := save(withExisting(games, accepted), library.SourceReport); err != nil {
+		fmt.Fprintln(stderr, "barcodes:", err)
 		return 1
 	}
-	fmt.Println("run `collector -catalog-only` to publish data/barcodes.json")
 	return 0
 }
 
@@ -360,7 +387,7 @@ func saveCache(path string, c cacheFile) error {
 
 // report prints coverage per platform, then every conflict, then (with -v)
 // each entry's codes and the products that were turned down.
-func report(w *os.File, todo []catalog.Game, harvested map[string]found, codes map[string][]catalog.Barcode, conflicts []string, used int, verbose bool) {
+func report(w io.Writer, todo []catalog.Game, harvested map[string]found, codes map[string][]catalog.Barcode, conflicts []string, used int, verbose bool) {
 	type tally struct{ asked, coded int }
 	per := map[catalog.Platform]*tally{}
 	for _, g := range todo {

@@ -62,11 +62,11 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Boxes people scanned that the catalog did not know: each code is looked
-      # up once (cmd/scans) and recorded in data/scanned.json, before the
-      # collector, so this same run prices the games it adds. It spends at most
-      # 120 of the day's calls, and a failure here never costs the run its
-      # prices.
+      # Boxes people scanned that nothing knew: each code is looked up once
+      # (cmd/scans) and the answer kept in the database; a game it finds that
+      # the catalog lacks goes to data/scanned.json, without its code, before
+      # the collector, so this same run prices it. It spends at most 120 of
+      # the day's calls, and a failure here never costs the run its prices.
       - name: Look up scanned barcodes
         if: steps.creds.outputs.ready == 'true'
         continue-on-error: true

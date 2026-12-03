@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -221,89 +219,6 @@ func TestAssignGivesAContestedCodeToTheEditionItBelongsTo(t *testing.T) {
 	}
 }
 
-const ps2File = `platform: ps2
-games:
-  - id: silent-hill-2-ps2
-    title: "Silent Hill 2"
-    variant: black-label
-    ebay:
-      query: "Silent Hill 2 PS2"
-      negative: ["greatest hits"]
-
-  # A comment between entries stays where it is.
-  - id: god-hand-ps2
-    title: "God Hand"
-    ebay: {query: "God Hand PS2"}
-    barcodes:
-      - {code: "000002000145"}
-`
-
-func catalogDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ps2.yaml"), []byte(ps2File), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
-func TestWriteBarcodesEditsOnlyTheBarcodesBlocks(t *testing.T) {
-	t.Parallel()
-	dir := catalogDir(t)
-	games, err := catalog.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = writeBarcodes(dir, games, map[string][]catalog.Barcode{
-		"silent-hill-2-ps2": {{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits}},
-		"god-hand-ps2":      {{Code: "000002000039"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "ps2.yaml"))
-	want := `platform: ps2
-games:
-  - id: silent-hill-2-ps2
-    title: "Silent Hill 2"
-    variant: black-label
-    ebay:
-      query: "Silent Hill 2 PS2"
-      negative: ["greatest hits"]
-    barcodes:
-      - {code: "000002000107"}
-      - {code: "000002000114", variant: greatest-hits}
-
-  # A comment between entries stays where it is.
-  - id: god-hand-ps2
-    title: "God Hand"
-    ebay: {query: "God Hand PS2"}
-    barcodes:
-      - {code: "000002000039"}
-`
-	if string(raw) != want {
-		t.Errorf("ps2.yaml =\n%s\nwant\n%s", raw, want)
-	}
-}
-
-func TestWriteBarcodesLeavesTheCatalogAloneWhenItWouldNotValidate(t *testing.T) {
-	t.Parallel()
-	dir := catalogDir(t)
-	games, err := catalog.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// God Hand already lists this code, so giving it to Silent Hill 2 too
-	// would make one box two games.
-	err = writeBarcodes(dir, games, map[string][]catalog.Barcode{"silent-hill-2-ps2": {{Code: "000002000145"}}})
-	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
-		t.Fatalf("err = %v, want the edit refused", err)
-	}
-	if raw, _ := os.ReadFile(filepath.Join(dir, "ps2.yaml")); string(raw) != ps2File {
-		t.Errorf("ps2.yaml was left edited:\n%s", raw)
-	}
-}
-
 func TestReviewTrustsEbayOrAgreement(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
@@ -410,22 +325,6 @@ func TestRejudgeDropsCodesNoProductStillVouchesFor(t *testing.T) {
 	}
 	if len(dropped) != 2 {
 		t.Errorf("dropped = %v, want the Star Wars code and the filler", dropped)
-	}
-}
-
-func TestWriteBarcodesRemovesAnEmptiedBlock(t *testing.T) {
-	t.Parallel()
-	dir := catalogDir(t)
-	games, err := catalog.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeBarcodes(dir, games, map[string][]catalog.Barcode{"god-hand-ps2": nil}); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "ps2.yaml"))
-	if strings.Contains(string(raw), "barcodes") || !strings.HasSuffix(string(raw), "ebay: {query: \"God Hand PS2\"}\n") {
-		t.Errorf("ps2.yaml =\n%s", raw)
 	}
 }
 

@@ -1,24 +1,27 @@
 // Command library builds the game library, the identification layer behind
 // the site's scanner, from the release records the crawler collected
 // (Redump, VGCollect, the Media Arts Database, No-Intro and Redump DATs), the
-// curated catalog and the scan job's finds (data/scanned.json), and with
-// -push stores it in the database: every game, and every code with the game
-// it names and who said so. The database is the only place barcodes live;
-// this command writes no file, and what it prints is counts, never a code.
+// curated catalog and the scan job's games (data/scanned.json), and with
+// -push stores it in the database: every game, and every code the library's
+// sources print, with the game it names and who said so. The database is the
+// only place barcodes live; this command writes no file, and what it prints
+// is counts, never a code.
 //
-// A push never takes a code the database already has from the catalog, a
-// scan or a checked report: those are read first (SUPABASE_URL and
-// SUPABASE_SERVICE_ROLE_KEY, the service role) and win. Without -push, or
-// with -dry-run, nothing is written.
+// The catalog's own codes, the scans' and the checked reports' are the
+// database's (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, the service role):
+// they are read first, match the library's records to catalog games, and are
+// never pushed from here. Without -push, or with -dry-run, nothing is
+// written; without the database the library is matched by titles alone.
 //
 // -prune, with -push, then deletes the library rows the build left behind
 // that nobody needs: not the catalog's, on no shelf, saved list or barcode
 // report, without price history, and named by no code once the push has
 // written its own.
 //
-// -compare checks the library against the codes the catalog already knows.
-// It rebuilds the library without them, so a code can reach a catalog game
-// only through the library's titles, and says how many land on the same game.
+// -compare checks the library against the codes the database knows for the
+// catalog. It rebuilds the library without them, so a code can reach a
+// catalog game only through the library's titles, and says how many land on
+// the same game.
 package main
 
 import (
@@ -89,21 +92,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var db *mirror.Supabase
 	if url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); url != "" && key != "" {
 		db = mirror.NewSupabase(url, key)
-	} else if *push {
-		fmt.Fprintln(stderr, "library: -push needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
+	} else if *push || *compare {
+		fmt.Fprintln(stderr, "library: -push and -compare need SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY: the catalog's codes are the database's")
 		return 2
 	}
-	owned := map[string]string{}
+	var ownedRows []library.CodeRow
 	// What the database holds already: its games keep their ids, which
 	// people's shelves hold. Without it a push could give one to another game.
 	var prev library.Existing
 	if db != nil {
-		rows, err := db.LibraryCodesFrom(ctx, ownedSources...)
+		ownedRows, err = db.LibraryCodesFrom(ctx, ownedSources...)
 		if err != nil {
 			return fail(1, "read the database's codes", err)
-		}
-		for _, r := range rows {
-			owned[r.Code] = r.GameID
 		}
 		public, err := db.LibraryCodesFrom(ctx, publicSources...)
 		if err != nil {
@@ -113,11 +113,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(1, "read the library's games", err)
 		}
-		prev = library.Existing{Games: held, Codes: append(rows, public...)}
+		prev = library.Existing{Games: held, Codes: append(slices.Clone(ownedRows), public...)}
+	}
+	owned := make(map[string]string, len(ownedRows))
+	for _, r := range ownedRows {
+		owned[r.Code] = r.GameID
 	}
 
 	now := time.Now().UTC()
-	games := library.WithOwned(merged, owned)
+	games := library.WithCodes(merged, ownedRows)
 	res := library.BuildOnto(records, games, now.Format(time.DateOnly), prev)
 	report(stdout, res, bad)
 	if db != nil {
@@ -132,7 +136,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	p := library.Rows(curated, merged, res, owned, now.Format(time.RFC3339))
+	p := library.Rows(merged, res, owned, now.Format(time.RFC3339))
 	write := *push && !*dryRun
 	verb := "would push"
 	if write {

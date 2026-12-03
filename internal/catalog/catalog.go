@@ -116,21 +116,24 @@ type EbayHints struct {
 	// Sacrifice Delta" are in "Soul Sacrifice", and no exclusion can remove
 	// the original without removing the game itself.
 	Require []string `yaml:"require,omitempty" json:"require,omitempty"`
-	// GTIN, when set, prices the entry by the listings attached to the eBay
-	// product carrying that barcode, with Query as the wider search. Entries
-	// found by scanning a box (data/scanned.json) carry one.
-	GTIN string `yaml:"gtin,omitempty" json:"gtin,omitempty"`
 }
 
+// digitRun is a run of digits as long as a barcode, hidden from the errors
+// Load reports.
+var digitRun = regexp.MustCompile(`\d{8,}`)
+
 type Game struct {
-	ID       string    `yaml:"id" json:"id"`
-	Title    string    `yaml:"title" json:"title"`
-	Region   Region    `yaml:"region,omitempty" json:"region"`
-	Variant  Variant   `yaml:"variant,omitempty" json:"variant"`
-	IGDBID   int       `yaml:"igdb_id,omitempty" json:"igdb_id,omitempty"`
-	Ebay     EbayHints `yaml:"ebay" json:"-"`
-	Info     *Info     `yaml:"info,omitempty" json:"info,omitempty"`
-	Barcodes []Barcode `yaml:"barcodes,omitempty" json:"-"`
+	ID      string    `yaml:"id" json:"id"`
+	Title   string    `yaml:"title" json:"title"`
+	Region  Region    `yaml:"region,omitempty" json:"region"`
+	Variant Variant   `yaml:"variant,omitempty" json:"variant"`
+	IGDBID  int       `yaml:"igdb_id,omitempty" json:"igdb_id,omitempty"`
+	Ebay    EbayHints `yaml:"ebay" json:"-"`
+	Info    *Info     `yaml:"info,omitempty" json:"info,omitempty"`
+	// Barcodes are the codes printed on the entry's boxes. They live only in
+	// the database (library_codes): a catalog file that lists them is
+	// refused, and they are filled in memory by the commands that read them.
+	Barcodes []Barcode `yaml:"-" json:"-"`
 	// ShelfOnly marks a game that is in the catalog so a shelf can hold it,
 	// not because its market is worth watching: it is priced once a week
 	// and never ranks on a trending board. Someone's shelf holds plenty of
@@ -184,7 +187,13 @@ func Load(dir string) ([]Game, error) {
 		}
 		var f platformFile
 		if err := yaml.UnmarshalWithOptions(data, &f, yaml.Strict()); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", name, err)
+			// Not wrapped: the parser quotes the lines around a problem, and a
+			// code among them (a barcodes list, an ebay.gtin) would reach a
+			// public CI log.
+			if strings.Contains(err.Error(), `"barcodes"`) {
+				return nil, fmt.Errorf("parse %s: barcodes live only in the database (cmd/barcodes stores them); remove the barcodes list", name)
+			}
+			return nil, fmt.Errorf("parse %s: %s", name, digitRun.ReplaceAllString(err.Error(), "<code>"))
 		}
 		if !f.Platform.Valid() {
 			return nil, fmt.Errorf("parse %s: unsupported platform %q", name, f.Platform)
@@ -207,7 +216,6 @@ var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func Validate(games []Game) error {
 	seen := make(map[string]bool, len(games))
-	barcodeOwner := map[string]string{}
 	var errs []error
 	// Every problem is reported, not just the first, so a contributor fixes
 	// them in one round trip rather than one CI run per mistake.
@@ -228,11 +236,6 @@ func Validate(games []Game) error {
 		}
 		if strings.TrimSpace(g.Ebay.Query) == "" {
 			errs = append(errs, fmt.Errorf("%s: ebay.query is required", g.ID))
-		}
-		if g.Ebay.GTIN != "" {
-			if _, ok := NormalizeGTIN(g.Ebay.GTIN); !ok {
-				errs = append(errs, fmt.Errorf("%s: ebay.gtin %q is not a valid barcode", g.ID, g.Ebay.GTIN))
-			}
 		}
 		for _, r := range g.Ebay.Require {
 			if strings.TrimSpace(r) == "" {
@@ -258,7 +261,6 @@ func Validate(games []Game) error {
 				errs = append(errs, fmt.Errorf("%s: cover_url must be https", g.ID))
 			}
 		}
-		errs = append(errs, validateBarcodes(g, barcodeOwner)...)
 	}
 	return errors.Join(errs...)
 }
