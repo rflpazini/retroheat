@@ -203,7 +203,8 @@ func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-push"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if strings.Join(db.writes, ",") != "library_games,library_codes" {
+	// The games with a year and those without go in batches of their own.
+	if strings.Join(db.writes, ",") != "library_games,library_games,library_codes" {
 		t.Errorf("writes = %v, want the games before the codes", db.writes)
 	}
 	codes := map[string]map[string]any{}

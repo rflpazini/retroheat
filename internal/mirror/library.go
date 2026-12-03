@@ -24,9 +24,23 @@ const (
 	codeColumns = "code,game_id,region,serial,variant,source,updated_at"
 )
 
-// UpsertLibraryGames writes games in batches, each merging on the id.
+// UpsertLibraryGames writes games in batches, each merging on the id. The
+// games with a year go first; those without one follow in batches of their
+// own, whose rows leave the year out, so the merge keeps the year a game
+// already has (PostgREST takes a batch's columns from its rows).
 func (s *Supabase) UpsertLibraryGames(ctx context.Context, rows []library.GameRow) error {
-	return upsertAll(ctx, s, "library_games", "id", rows)
+	var dated, undated []library.GameRow
+	for _, r := range rows {
+		if r.Year != nil {
+			dated = append(dated, r)
+		} else {
+			undated = append(undated, r)
+		}
+	}
+	if err := upsertAll(ctx, s, "library_games", "id", dated); err != nil {
+		return err
+	}
+	return upsertAll(ctx, s, "library_games", "id", undated)
 }
 
 // UpsertLibraryCodes writes codes in batches, each merging on the code.

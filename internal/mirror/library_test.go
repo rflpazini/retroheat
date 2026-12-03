@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -71,7 +72,19 @@ func (f *fakeLibrary) handler(t *testing.T) http.Handler {
 				t.Errorf("%s: body is not a list of rows: %v", table, err)
 			}
 			for _, row := range rows {
-				f.tables[table][row[pk].(string)] = row
+				// PostgREST takes a batch's columns from its rows, which must
+				// all name the same ones.
+				if !slices.Equal(slices.Sorted(maps.Keys(row)), slices.Sorted(maps.Keys(rows[0]))) {
+					t.Errorf("%s: rows of one batch name different columns: %v and %v", table, rows[0], row)
+				}
+				// merge-duplicates updates the columns the batch names and
+				// leaves the others as they were.
+				had := f.tables[table][row[pk].(string)]
+				if had == nil {
+					had = map[string]any{}
+				}
+				maps.Copy(had, row)
+				f.tables[table][row[pk].(string)] = had
 			}
 			f.posts[table] = append(f.posts[table], len(rows))
 			w.WriteHeader(http.StatusCreated)
@@ -146,8 +159,9 @@ func someCodes() []library.CodeRow {
 }
 
 // Rows go up in batches, each one merging on the table's key, and every row
-// carries every column, null included: PostgREST takes a batch's columns
-// from its first row.
+// carries every column, null included, but a game's unknown year: PostgREST
+// takes a batch's columns from its rows, so the games without one go in
+// batches of their own that leave the year out.
 func TestLibraryUpsertsBatchEveryColumn(t *testing.T) {
 	t.Parallel()
 	f, s := newFakeLibrary(t)
@@ -158,17 +172,17 @@ func TestLibraryUpsertsBatchEveryColumn(t *testing.T) {
 	if err := s.UpsertLibraryCodes(ctx, someCodes()); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.posts["library_games"], []int{2, 1}) || !slices.Equal(f.posts["library_codes"], []int{2, 1}) {
+	if !slices.Equal(f.posts["library_games"], []int{1, 2}) || !slices.Equal(f.posts["library_codes"], []int{2, 1}) {
 		t.Errorf("batches = %v", f.posts)
 	}
 	korean := f.tables["library_games"]["a-korean-game-ps2"]
-	for _, col := range []string{"id", "title", "platform", "region", "year", "in_catalog", "updated_at"} {
+	for _, col := range []string{"id", "title", "platform", "region", "in_catalog", "updated_at"} {
 		if _, ok := korean[col]; !ok {
 			t.Errorf("library_games row lacks %s: %v", col, korean)
 		}
 	}
-	if korean["region"] != nil || korean["year"] != nil {
-		t.Errorf("an unknown region or year must be null: %v", korean)
+	if _, sent := korean["year"]; korean["region"] != nil || sent {
+		t.Errorf("an unknown region must be null, and an unknown year not sent: %v", korean)
 	}
 	code := f.tables["library_codes"]["2000000000002"]
 	for _, col := range []string{"code", "game_id", "region", "serial", "variant", "source", "updated_at"} {
@@ -178,6 +192,41 @@ func TestLibraryUpsertsBatchEveryColumn(t *testing.T) {
 	}
 	if err := s.UpsertLibraryGames(ctx, nil); err != nil || len(f.posts["library_games"]) != 2 {
 		t.Errorf("nothing to send made a request: %v", err)
+	}
+}
+
+// A writer that does not know a game's year (a catalog entry with no info,
+// the scan job) must not blank the year the library already gave it.
+func TestLibraryUpsertNeverBlanksAKnownYear(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	known := library.GameRow{ID: "okage-shadow-king-ps2", Title: "Okage: Shadow King", Platform: catalog.PS2, Year: ptr(2001), UpdatedAt: "2026-12-01T00:00:00Z"}
+	if err := s.UpsertLibraryGames(ctx, []library.GameRow{known}); err != nil {
+		t.Fatal(err)
+	}
+	again := known
+	again.Year, again.UpdatedAt = nil, "2026-12-03T00:00:00Z"
+	rows := []library.GameRow{
+		again,
+		{ID: "a-ps2", Title: "A", Platform: catalog.PS2, Year: ptr(2002), UpdatedAt: "2026-12-03T00:00:00Z"},
+		{ID: "b-ps2", Title: "B", Platform: catalog.PS2, UpdatedAt: "2026-12-03T00:00:00Z"},
+		{ID: "c-ps2", Title: "C", Platform: catalog.PS2, Year: ptr(2003), UpdatedAt: "2026-12-03T00:00:00Z"},
+		{ID: "d-ps2", Title: "D", Platform: catalog.PS2, UpdatedAt: "2026-12-03T00:00:00Z"},
+	}
+	if err := s.UpsertLibraryGames(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	okage := f.tables["library_games"]["okage-shadow-king-ps2"]
+	if okage["year"] != float64(2001) || okage["updated_at"] != "2026-12-03T00:00:00Z" {
+		t.Errorf("okage = %v, want its year kept and the rest written", okage)
+	}
+	if f.tables["library_games"]["c-ps2"]["year"] != float64(2003) {
+		t.Errorf("c = %v", f.tables["library_games"]["c-ps2"])
+	}
+	games, err := s.LibraryGames(ctx, []string{"b-ps2"})
+	if err != nil || len(games) != 1 || games[0].Year != nil {
+		t.Errorf("b = %+v, %v; want no year", games, err)
 	}
 }
 

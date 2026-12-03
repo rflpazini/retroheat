@@ -28,16 +28,18 @@ const (
 
 // GameRow is a library_games row: every game the scanner can name, the
 // catalog's (InCatalog, under the catalog's id) and the library's. Every
-// column is always written, an unknown region or year as null, since an
-// upsert takes its columns from the first row of a batch.
+// column is always written, an unknown region as null, but an unknown year,
+// which is left out (mirror.UpsertLibraryGames batches those rows apart).
 type GameRow struct {
-	ID        string           `json:"id"`
-	Title     string           `json:"title"`
-	Platform  catalog.Platform `json:"platform"`
-	Region    *catalog.Region  `json:"region"`
-	Year      *int             `json:"year"`
-	InCatalog bool             `json:"in_catalog"`
-	UpdatedAt string           `json:"updated_at"`
+	ID       string           `json:"id"`
+	Title    string           `json:"title"`
+	Platform catalog.Platform `json:"platform"`
+	Region   *catalog.Region  `json:"region"`
+	// Year is left out of the row when unknown, so a writer that does not
+	// know it never blanks the year the library gave the game.
+	Year      *int   `json:"year,omitempty"`
+	InCatalog bool   `json:"in_catalog"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 // CodeRow is a library_codes row: one code, the game it names, the region
