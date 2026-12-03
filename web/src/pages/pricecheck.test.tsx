@@ -18,13 +18,14 @@ import { PriceCheck } from './PriceCheck'
 import { dataDir, repoData } from '../test/repo-data'
 import { codeRow, fakeCode, fakeGames, libraryGame } from '../test/fake-library'
 
-// The site's real catalog and prices; the barcodes are made up below, since
-// the site's barcodes.json names no code.
+// The site's real catalog and prices. The site's barcodes.json names no code:
+// the database names a box (the lookup fake below), and one test serves a
+// made-up index for the installed old versions that still read the file.
 const present = ['catalog.json', 'prices.json'].every((rel) => fs.existsSync(path.join(dataDir, rel)))
 
 const read = <T,>(rel: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, rel), 'utf8')) as T
 
-type Priced = { id: string; title: string; cib: number }
+type Priced = { id: string; title: string; platform: string; region: string; cib: number }
 let pricedOnce: Priced | undefined
 
 /** A catalog game with a complete-copy price today: its id and title only, never its barcodes. */
@@ -33,24 +34,31 @@ function pricedGame(): Priced {
   const prices = read<PriceIndexFile>('prices.json').games
   const game = read<CatalogFile>('catalog.json').games.find((g) => g.variant === 'none' && prices[g.id]?.prices.cib)
   if (!game) throw new Error('no catalog game has a complete-copy price today')
-  pricedOnce = { id: game.id, title: game.title, cib: prices[game.id].prices.cib! }
+  pricedOnce = { id: game.id, title: game.title, platform: game.platform, region: game.region, cib: prices[game.id].prices.cib! }
   return pricedOnce
 }
 
-// A made-up US box of that game, as the site's barcode index would name it.
+// A made-up US box of that game.
 const PRICED_US = fakeCode('000000000201')
 
 /** The made-up box with the game it names. */
 const pricedCode = (): Priced & { code: string } => ({ code: PRICED_US, ...pricedGame() })
 
-/** The site's data, with a barcode index that names the made-up priced box. */
-function serveLocalData() {
+/** Signed in, to a database that names the made-up box. */
+function signedIn() {
+  const priced = pricedGame()
+  const game = libraryGame(priced.id, priced.title, priced.platform, priced.region, null, true)
+  const { backend } = memoryBackend({ user: testUser, codes: [codeRow(PRICED_US, game)] })
+  return () => Promise.resolve(backend)
+}
+
+/** The site's data as the repo holds it. */
+function serveLocalData(index?: BarcodeIndexFile) {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    if (rel !== 'barcodes.json') return repoData(rel)
-    const index: BarcodeIndexFile = { as_of: '2026-12-03', codes: { [PRICED_US]: { id: pricedGame().id } } }
-    return new Response(JSON.stringify(index), { status: 200 })
+    if (index && rel === 'barcodes.json') return new Response(JSON.stringify(index), { status: 200 })
+    return repoData(rel)
   })
 }
 
@@ -91,7 +99,7 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('prices a typed barcode at the condition in hand, and measures without judging a margin', async () => {
-    renderCheck()
+    renderCheck('/check', signedIn())
     const user = userEvent.setup()
     // The 12 digits printed on a US box, as a person would type them.
     await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code.slice(1)}{Enter}`)
@@ -104,7 +112,7 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('takes a Bluetooth reader in keyboard mode with no field focused', async () => {
-    renderCheck()
+    renderCheck('/check', signedIn())
     const user = userEvent.setup()
     // One box typed first, so the lists the reader is matched against have loaded.
     await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
@@ -117,8 +125,17 @@ describe.skipIf(!present)('the price check counter', () => {
   })
 
   it('opens with the box a scan elsewhere on the site sent it', async () => {
-    renderCheck(`/check?code=${hit.code}`)
+    renderCheck(`/check?code=${hit.code}`, signedIn())
     expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
+  })
+
+  it("signed out, names a box from the site's own barcode index, which installed old versions read", async () => {
+    serveLocalData({ as_of: '2026-12-03', codes: { [hit.code]: { id: hit.id } } })
+    renderCheck('/check')
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
+    const item = (await screen.findByRole('link', { name: hit.title })).closest('li')!
+    expect(within(item).getByText(money(hit.cib))).toBeDefined()
   })
 
   it('asks which game an unknown box is, and prices it once picked', async () => {
@@ -167,7 +184,7 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
 
   it('has a camera beside Add, and each box the camera reads joins the counter once', async () => {
     const { view, track, deps } = fakeScanner()
-    renderCheck('/check', undefined, deps)
+    renderCheck('/check', signedIn(), deps)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Camera' }))
     const dialog = await screen.findByRole('dialog', { name: /scan to the counter/i })
@@ -204,7 +221,7 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
 
   it('puts one line on the counter, not two, for a reader scan while the camera is open', async () => {
     const { deps } = fakeScanner()
-    renderCheck('/check', undefined, deps)
+    renderCheck('/check', signedIn(), deps)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Camera' }))
     const dialog = await screen.findByRole('dialog', { name: /scan to the counter/i })
@@ -220,7 +237,7 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('says no barcode reader is detected until one scans, and remembers the one that did', async () => {
-    const first = renderCheck()
+    const first = renderCheck('/check', signedIn())
     const missing = screen.getByText(/no barcode reader detected/i)
     // It points at the way in that needs no reader.
     expect(missing.closest('div')?.textContent).toMatch(/camera/i)
@@ -238,7 +255,7 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   })
 
   it('counts a reader that scans with no field focused', async () => {
-    renderCheck()
+    renderCheck('/check', signedIn())
     ;(document.activeElement as HTMLElement | null)?.blur()
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Barcode' })).toBeDefined())
     // Once the lists are in, so the page's reader is listening.
@@ -260,7 +277,9 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
     )
     await screen.findByText('trending page')
     for (const key of [...hit.code.slice(1), 'Enter']) fireEvent.keyDown(window, { key })
-    expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
+    // The shell brings its own account, with no database here, so the box
+    // arrives by its number.
+    await waitFor(() => expect(counterLines()[0].textContent).toContain(formatBarcode(hit.code)))
     expect(screen.getByText(/barcode reader ready/i)).toBeDefined()
   })
 
