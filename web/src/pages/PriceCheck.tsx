@@ -1,18 +1,18 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Camera, CircleCheck, TriangleAlert } from 'lucide-react'
 import { useAccount } from '@/lib/account'
-import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeIndexFile, type ScannedFile } from '@/lib/barcode'
+import { formatBarcode, normalizeBarcode } from '@/lib/barcode'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
-import { useJson } from '@/lib/data'
+import { loadJson, useJson } from '@/lib/data'
 import { download } from '@/lib/export'
-import { formatDate, money } from '@/lib/format'
+import { money } from '@/lib/format'
 import { today } from '@/lib/day'
 import { importFresh } from '@/lib/lazy'
-import { askingFor, lineFor, loadLot, lotCSV, saveLot, totals, type LotItem } from '@/lib/pricecheck'
+import { findBarcode, nameHit, useGameSource, useGamesMatching, type KnownGame } from '@/lib/library'
+import { askingFor, foundLine, loadLot, lotCSV, pendingLine, saveLot, shelfFacts, totals, type LotItem } from '@/lib/pricecheck'
 import { usePriceIndex } from '@/lib/prices'
-import { rank } from '@/lib/search'
-import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
+import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, platformShort, type CatalogFile, type CatalogGame, type Platform } from '@/lib/types'
 import type { ScanDeps } from '@/lib/scanner'
 import { createWedge, readerSeen, rememberReader, useWedge } from '@/lib/wedge'
 import { macButton, macField } from '@/components/mac'
@@ -42,7 +42,6 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   const account = useAccount()
   const currency = useCurrency()
   const catalog = useJson<CatalogFile>('catalog.json')
-  const barcodes = useJson<BarcodeIndexFile>('barcodes.json')
   const { index } = usePriceIndex()
   const [lot, setLot] = useState<LotItem[]>(loadLot)
   const [typed, setTyped] = useState('')
@@ -51,51 +50,110 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   const [params, setParams] = useSearchParams()
   const [cameraOpen, setCameraOpen] = useState(false)
   const [reader, setReader] = useState(readerSeen)
+  // Lines whose code is still being looked up, or got no answer: on screen in
+  // their place, and never called unknown.
+  const [lookups, setLookups] = useState<Map<string, LineState>>(() => new Map())
+  const games = useGameSource()
+  const looking = (key: string) => lookups.get(key) === 'looking'
+  // Read when a lookup comes back, not when it started: a pairing made meanwhile counts.
+  const pairsRef = useRef(pairs)
+  pairsRef.current = pairs
 
   useEffect(() => saveLot(lot), [lot])
 
   // The barcodes this person taught by hand hold for them before anyone else.
   const signedIn = account.status === 'signed-in'
   const { barcodePairs } = account
+  const [pairsLoaded, setPairsLoaded] = useState(false)
   useEffect(() => {
     if (!signedIn) return
     let live = true
     void barcodePairs().then((list) => {
-      if (live) setPairs(new Map(list.map((p) => [p.code, p.game_id])))
+      if (!live) return
+      setPairs(new Map(list.map((p) => [p.code, p.game_id])))
+      setPairsLoaded(true)
     })
     return () => {
       live = false
     }
   }, [signedIn, barcodePairs])
+  // A box that arrives before those pairings are known (a scan from another
+  // page lands here as the page opens) waits for them, so it is not named
+  // from the shared list, or queued for a lookup, when the reader paired it.
+  // A slow account does not hold the counter up for long.
+  const pairsKnown = account.status === 'disabled' || account.status === 'signed-out' || pairsLoaded
+  const [pairsGate] = useState(gate)
+  useEffect(() => {
+    if (pairsKnown) pairsGate.open()
+  }, [pairsKnown, pairsGate])
 
   const byId = useMemo(
     () => new Map<string, CatalogGame>(catalog.status === 'ready' ? catalog.data.games.map((g) => [g.id, g]) : []),
     [catalog],
   )
-  const ready = catalog.status === 'ready' && barcodes.status === 'ready'
 
-  const { requestLookup } = account
+  const update = useCallback((key: string, patch: Partial<LotItem>) => setLot((l) => l.map((i) => (i.key === key ? { ...i, ...patch } : i))), [])
+
+  // Read when the answer comes back: a box that waited for the account sees it signed in.
+  const accountRef = useRef(account)
+  accountRef.current = account
+  // A box goes on the counter the moment it is scanned, in the order it came,
+  // and is named when its lookup answers: a burst from a reader loses no box
+  // and keeps its order however the answers arrive. A line removed or
+  // cleared meanwhile is simply not there to name.
   const add = useCallback(
     (code: string) => {
-      const hit = lookupBarcode(code, barcodes.status === 'ready' ? barcodes.data : null, pairs)
-      const line = lineFor(code, hit, hit ? byId.get(hit.id)?.region : undefined, nextKey())
-      setLot((l) => [line, ...l])
-      if (hit) {
-        setNotice(null)
-        return
-      }
-      const shown = formatBarcode(code)
-      if (!signedIn) {
-        setNotice(`${shown} is not in the catalog yet. Pick the game below to price it; signed in, an unknown box is also looked up for everyone.`)
-        return
-      }
-      // The box is queued for the scheduled lookup; nobody's phone calls eBay.
-      setNotice(`${shown} is not in the catalog yet. Pick the game below to price it now.`)
-      void requestLookup(code).then((queued) => {
-        if (queued) setNotice(`${shown} is not in the catalog yet: it is queued to be looked up on eBay with the next update (twice a day), and then it scans by itself, for everyone. Pick the game below to price it now.`)
-      })
+      const key = nextKey()
+      setLot((l) => [pendingLine(code, key), ...l])
+      setLookups((m) => new Map(m).set(key, 'looking'))
+      void (async () => {
+        await pairsGate.wait(PAIRS_WAIT_MS)
+        const { status, lookupBarcode, requestLookup } = accountRef.current
+        const found = await findBarcode(code, pairsRef.current, status === 'signed-in' ? lookupBarcode : null)
+        const listed = found.kind === 'hit' ? await catalogById() : null
+        const game = found.kind === 'hit' ? await nameHit(found.hit, listed!, games) : null
+        // A site without accounts has nobody to sign in: a box it cannot name is simply unknown.
+        const outcome = found.kind === 'signed-out' && status === 'disabled' ? 'unknown' : found.kind
+        setLookups((m) => {
+          const next = new Map(m)
+          if (outcome === 'failed' || outcome === 'signed-out' || outcome === 'limit') next.set(key, outcome)
+          else next.delete(key)
+          return next
+        })
+        if (found.kind === 'hit' && game) {
+          update(key, foundLine(code, found.hit, game))
+          setNotice(null)
+          return
+        }
+        const shown = formatBarcode(code)
+        if (outcome === 'failed') {
+          setNotice(`The barcode lookup could not be reached, so ${shown} cannot be named yet. Pick the game below to price it, or scan it again with a signal.`)
+          return
+        }
+        if (outcome === 'signed-out') {
+          setNotice(`${shown} is not one of the catalog's own barcodes. Sign in to identify any box: barcodes are looked up for signed-in people only. Or pick the game below to price it.`)
+          return
+        }
+        if (outcome === 'limit') {
+          setNotice(`You have looked up as many barcodes as a day allows, so ${shown} cannot be named until tomorrow. Pick the game below to price it now.`)
+          return
+        }
+        // A pairing to a game nothing names any more: the picker is there, and nothing to look up.
+        if (found.kind === 'hit') return
+        if (status !== 'signed-in') {
+          setNotice(`${shown} is not in the catalog yet. Pick the game below to price it.`)
+          return
+        }
+        // The box is queued for the scheduled lookup; nobody's phone calls eBay.
+        setNotice(`${shown} is not in the catalog yet. Pick the game below to price it now.`)
+        void requestLookup(code).then((queued) => {
+          if (!queued) return
+          setLookups((m) => new Map(m).set(key, 'queued'))
+          setNotice(`${shown} is not in the catalog yet: it is queued to be looked up on eBay with the next update (twice a day), and then it scans by itself for anyone signed in. Pick the game below to price it now.`)
+        })
+      })()
     },
-    [barcodes, pairs, byId, signedIn, requestLookup],
+    [update, pairsGate, games],
   )
 
   // A reader cannot be seen until it scans; the first scan says it is there.
@@ -112,9 +170,9 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
     useCallback(
       (code: string) => {
         markReader()
-        if (ready && !windowOpen) add(code)
+        if (!windowOpen) add(code)
       },
-      [add, markReader, ready, windowOpen],
+      [add, markReader, windowOpen],
     ),
   )
   // In the field, the form adds the code on Enter; this only notices the speed.
@@ -123,7 +181,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   // A scan anywhere else on the site arrives as ?code=.
   useEffect(() => {
     const code = params.get('code')
-    if (!code || !ready) return
+    if (!code) return
     const clean = normalizeBarcode(code)
     if (clean) add(clean)
     setParams(
@@ -133,7 +191,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
       },
       { replace: true },
     )
-  }, [params, setParams, add, ready])
+  }, [params, setParams, add])
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -146,21 +204,14 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
     add(code)
   }
 
-  const update = (key: string, patch: Partial<LotItem>) => setLot((l) => l.map((i) => (i.key === key ? { ...i, ...patch } : i)))
-
   const lines = lot.map((item) => {
-    const game = item.gameId ? byId.get(item.gameId) : undefined
+    const game: KnownGame | undefined = item.gameId ? (byId.get(item.gameId) ?? libraryLine(item)) : undefined
     const asking = askingFor(item, index)
     // Another release than the entry prices: the entry's figure, for reference only.
     const reference = item.gameId && item.region !== null ? (index.get(item.gameId)?.prices[item.condition] ?? null) : null
     return { item, game, asking, reference }
   })
   const sum = totals(lines.map((l) => l.asking))
-  // Why a code is unknown, when the lookup already tried: read only once a
-  // line needs it.
-  const unknown = lines.some((l) => !l.game)
-  const scannedFile = useJson<ScannedFile>(unknown ? 'scanned.json' : null)
-  const lookedUp = scannedFile.status === 'ready' ? scannedFile.data.codes : {}
   const reais = currency.shown === 'BRL'
 
   function exportList() {
@@ -186,7 +237,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
               }}
               onKeyDown={(e) => void fieldWedge.feed(e.key, e.timeStamp)}
               aria-label="Barcode"
-              placeholder="0 83717 20025 3"
+              placeholder="0 00001 00001 6"
               className={`${macField} tabular w-full text-base`}
             />
           </label>
@@ -251,19 +302,25 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
             </span>
           </div>
 
-          <ul className="divide-y-2 divide-dotted divide-[var(--input)]">
+          <ul className="divide-y-2 divide-dotted divide-[var(--input)]" aria-label="On the counter">
             {lines.map(({ item, game, asking, reference }) => (
               <li key={item.key} className="py-3">
-                {game ? (
+                {looking(item.key) ? (
+                  <p className="text-xs">
+                    <span className="tabular font-semibold">{item.code ? formatBarcode(item.code) : ''}</span>
+                    <span className="eyebrow ml-2">looking up…</span>
+                  </p>
+                ) : game ? (
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <Link to={`/g/${game.id}`} className="text-xs font-semibold hover:text-[var(--primary)]">
                         {game.title}
                       </Link>
                       <p className="eyebrow mt-0.5">
-                        {PLATFORM_SHORT[game.platform]}
+                        {platformShort(game.platform)}
                         {item.edition && ` · ${EDITION_LABELS[item.edition]}`}
                         {item.region && ` · ${item.region} box`}
+                        {item.serial && ` · ${item.serial}`}
                         {item.code && ` · ${formatBarcode(item.code)}`}
                         {game.shelf_only && ' · priced weekly'}
                       </p>
@@ -279,10 +336,16 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
                 ) : (
                   <Unknown
                     code={item.code}
-                    tried={item.code ? lookedUp[item.code] : undefined}
+                    state={lookups.get(item.key)}
+                    onSignIn={account.openSignIn}
                     games={catalog.status === 'ready' ? catalog.data.games : []}
                     onPick={(g) => {
-                      update(item.key, { gameId: g.id, region: lineFor(item.code ?? '', null, g.region, item.key).region })
+                      update(item.key, foundLine(item.code, { id: g.id, variant: null }, g))
+                      setLookups((m) => {
+                        const next = new Map(m)
+                        next.delete(item.key)
+                        return next
+                      })
                       setNotice(null)
                       if (signedIn && item.code) {
                         void account.saveBarcodePair(item.code, g.id)
@@ -293,19 +356,24 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
                   />
                 )}
 
-                {game && (
+                {game && !looking(item.key) && (
                   <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-                    <Figure
-                      label="Asking today"
-                      value={asking !== null ? money(asking) : reference !== null ? `— (${game.region} ${money(reference)})` : '—'}
-                      note={
-                        asking !== null && reais
-                          ? `landed ≈ ${money(Math.round(asking * LANDED_FACTOR))}`
-                          : reference !== null
-                            ? `the ${game.region} release's price, for reference`
-                            : undefined
-                      }
-                    />
+                    {game.library ? (
+                      // Named by the library, priced by nobody yet: not a zero, and not a gap in the listings.
+                      <Figure label="Asking today" value="No price yet" note="pricing starts with the next weekly check once it is on a shelf" />
+                    ) : (
+                      <Figure
+                        label="Asking today"
+                        value={asking !== null ? money(asking) : reference !== null ? `— (${game.region} ${money(reference)})` : '—'}
+                        note={
+                          asking !== null && reais
+                            ? `landed ≈ ${money(Math.round(asking * LANDED_FACTOR))}`
+                            : reference !== null
+                              ? `the ${game.region} release's price, for reference`
+                              : undefined
+                        }
+                      />
+                    )}
                     <span className="flex flex-wrap gap-2">
                       {signedIn && (
                         <button
@@ -313,7 +381,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
                           className={macButton}
                           onClick={() =>
                             void account
-                              .addCopy(game.id, item.condition, { barcode: item.code, edition: item.edition, region: item.region })
+                              .addCopy(game.id, item.condition, shelfFacts(item))
                               .then((row) => row && setNotice(`${game.title} is on your shelf.`))
                           }
                         >
@@ -349,31 +417,49 @@ function Figure({ label, value, note, strong }: { label: string; value: string; 
   )
 }
 
-/** A code the catalog does not know: search the catalog by name and say which game the box is. */
+/** Why a line has no game yet: still looking, no answer and why, or queued for the scheduled lookup. */
+type LineState = 'looking' | 'failed' | 'signed-out' | 'limit' | 'queued'
+
+const LINE_SAYS: Record<Exclude<LineState, 'looking'>, string> = {
+  failed: 'could not be looked up without a signal',
+  'signed-out': 'sign in to identify this box',
+  limit: 'lookups are used up for today',
+  queued: 'queued for a lookup',
+}
+
+/**
+ * A code nobody could name: search by name and say which game the box is.
+ * The catalog answers at once; every other released game joins the search
+ * as the database finds it.
+ */
 function Unknown({
   code,
-  tried,
+  state,
+  onSignIn,
   games,
   onPick,
   signedIn,
 }: {
   code: string | null
-  tried?: ScannedFile['codes'][string]
+  /** Why nobody can say yet whether the code is known; undefined when nobody knows it. */
+  state?: LineState
+  onSignIn: () => void
   games: CatalogGame[]
-  onPick: (g: CatalogGame) => void
+  onPick: (g: KnownGame) => void
   signedIn: boolean
 }) {
   const [query, setQuery] = useState('')
-  const hits = query.trim() ? rank(query, games, 6) : []
+  const { hits } = useGamesMatching(query, games)
   return (
     <div>
-      <p className="text-xs font-semibold">{code ? formatBarcode(code) : 'Unknown'} · not in the catalog yet</p>
-      {tried?.status === 'unresolved' && (
-        <p className="eyebrow mt-0.5">
-          Looked up on {formatDate(tried.checked)}: {tried.reason}
-          {tried.product && ` (eBay says: ${tried.product})`}
-        </p>
-      )}
+      <p className="text-xs font-semibold">
+        {code ? formatBarcode(code) : 'Unknown'} · {state && state !== 'looking' ? LINE_SAYS[state] : 'not in the catalog yet'}
+        {state === 'signed-out' && (
+          <button type="button" className={`${macButton} ml-2`} onClick={onSignIn}>
+            Sign in
+          </button>
+        )}
+      </p>
       <input
         type="text"
         value={query}
@@ -384,10 +470,11 @@ function Unknown({
       />
       {hits.length > 0 && (
         <ul className="mt-1 space-y-1">
-          {hits.map(({ item: g }) => (
+          {hits.map((g) => (
             <li key={g.id}>
               <button type="button" className="text-left text-xs underline" onClick={() => onPick(g)}>
-                {g.title} · {PLATFORM_SHORT[g.platform]}
+                {g.title} · {platformShort(g.platform)}
+                {g.library && ' · no price yet'}
               </button>
             </li>
           ))}
@@ -399,3 +486,41 @@ function Unknown({
     </div>
   )
 }
+
+/** The catalog by id, for naming a found code: the copy the page already has, or the one a moment from arriving. */
+async function catalogById(): Promise<Map<string, CatalogGame>> {
+  try {
+    return new Map((await loadJson<CatalogFile>('catalog.json')).games.map((g) => [g.id, g]))
+  } catch {
+    return new Map()
+  }
+}
+
+/** A library game as its line carries it, since catalog.json cannot name it. */
+function libraryLine(item: LotItem): KnownGame | undefined {
+  if (!item.gameId || !item.title) return undefined
+  return { id: item.gameId, title: item.title, platform: (item.platform ?? '') as Platform, region: item.gameRegion ?? '', variant: 'none', library: true }
+}
+
+/** How long a box waits for the reader's own pairings before it is looked up without them. */
+const PAIRS_WAIT_MS = 3000
+
+/**
+ * A latch that opens once. A wait on it ends when it opens, or after at most
+ * ms, and then opens it: one slow account costs the first box the wait, not
+ * every box after it.
+ */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return {
+    open: () => open(),
+    wait: (ms: number) => {
+      const timer = setTimeout(open, ms)
+      return opened.then(() => clearTimeout(timer))
+    },
+  }
+}
+

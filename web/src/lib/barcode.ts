@@ -16,20 +16,27 @@ export interface BarcodeIndexFile {
 }
 
 /**
- * data/scanned.json, written by the scheduled lookup (cmd/scans): what each
- * barcode someone scanned turned out to be. Matched and added codes are in
- * barcodes.json already; the page reads this file only to say why a code
- * stayed unknown.
+ * What the database says about one scanned box: the game's title, platform
+ * and own region, so a game the catalog does not list can still be named,
+ * and the region and serial printed on that box, which may not be the game's.
  */
-export interface ScannedFile {
-  as_of: string
-  codes: Record<string, { status: 'matched' | 'added' | 'unresolved'; game_id?: string; product?: string; reason?: string; checked: string }>
+export interface BoxFacts {
+  title: string
+  /** A platform id, kept as a string: a platform can reach the database before this build lists it. */
+  platform: string
+  /** The region printed on the box: NTSC-U, PAL or NTSC-J, or "" for a market the site does not track. */
+  region: string
+  serial?: string
+  /** The game's own region, null when it was released in none of the three. */
+  gameRegion: string | null
 }
 
 export interface BarcodeHit {
   id: string
   /** The printing the code belongs to, when the catalog knows it is not the first one. */
   variant: Edition | null
+  /** The box's own facts, when the hit came from the database. */
+  box?: BoxFacts
 }
 
 /** True when the last digit is the GS1 check digit of the rest, as on every UPC and EAN. */

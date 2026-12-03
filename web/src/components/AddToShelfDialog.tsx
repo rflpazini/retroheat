@@ -3,6 +3,7 @@ import { useAccount } from '@/lib/account'
 import { dollarSign } from '@/lib/currency'
 import { takeReturnFocus } from '@/lib/focus'
 import { useJson } from '@/lib/data'
+import { useLibraryGame } from '@/lib/library'
 import { conditionColor, moneyExact, parseMoney, pct, signedMoney } from '@/lib/format'
 import { usePriceIndex } from '@/lib/prices'
 import { MAX_PAID_CENTS } from '@/lib/shelf'
@@ -31,6 +32,8 @@ export function AddToShelfDialog({
 }) {
   const account = useAccount()
   const detail = useJson<GameDetail>(`games/${gameId}.json`)
+  // A library game has no file of its own; the library names it.
+  const library = useLibraryGame(detail.status === 'error' ? gameId : null)
   const { index } = usePriceIndex()
   const inputRef = useRef<HTMLInputElement>(null)
   const restoreRef = useRef<Element | null>(null)
@@ -55,7 +58,7 @@ export function AddToShelfDialog({
   }, [onClose])
 
   const game = detail.status === 'ready' ? detail.data : null
-  const title = game?.title ?? gameId
+  const title = game?.title ?? library.game?.title ?? gameId
   const asking = index.get(gameId)?.prices[condition] ?? null
   const typed = text.trim() ? parseMoney(text) : null
   const preview = typed !== null && typed <= MAX_PAID_CENTS && asking !== null ? asking - typed : null

@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils'
   around it: a 24-unit grid, a 2-unit stroke in the text colour, round ends,
   no fill. At 16px only the outline survives, so each one is the silhouette a
   collector knows: the standing PS2, the original PS3's domed lid, the cube
-  with its disc lid, the N64's three-pronged pad, the Dreamcast pad with its
+  with its disc lid, the Super Nintendo's dog-bone pad with its diamond of
+  four buttons, the N64's three-pronged pad, the Dreamcast pad with its
   memory-card slot, and the handhelds by shape and screen.
 
   These are drawings of the hardware, not the consoles' logos; the wordmarks
@@ -54,6 +55,17 @@ export const CONSOLE_SHAPES: Record<Platform, ReactNode> = {
       <path d="M19.5 10.5h.01" />
       <path d="M4.5 14h.01" />
       <path d="M19.5 14h.01" />
+    </>
+  ),
+  snes: (
+    <>
+      <path d="M6.5 6.5c2.5 0 3.5 1 5.5 1s3-1 5.5-1a5.5 5.5 0 0 1 0 11c-2.5 0-3.5-1-5.5-1s-3 1-5.5 1a5.5 5.5 0 0 1 0-11z" />
+      <path d="M5 12h3" />
+      <path d="M6.5 10.5v3" />
+      <path d="M17.5 10h.01" />
+      <path d="M19.5 12h.01" />
+      <path d="M17.5 14h.01" />
+      <path d="M15.5 12h.01" />
     </>
   ),
   n64: (

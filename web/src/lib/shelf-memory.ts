@@ -1,5 +1,5 @@
-import type { AuthEvent, AuthUser, BarcodePair, CollectionItem, CopyPatch, NewCopy, Profile, SavedGame, ShelfBackend } from '@/lib/shelf'
-import { onShelf } from '@/lib/shelf'
+import type { AuthEvent, AuthUser, BarcodePair, CodeRow, CollectionItem, CopyPatch, LookupRefusal, NewCopy, Profile, SavedGame, ShelfBackend } from '@/lib/shelf'
+import { LookupRefused, onShelf } from '@/lib/shelf'
 
 export interface MemoryState {
   user: AuthUser | null
@@ -13,6 +13,8 @@ export interface MemoryState {
   barcodePairs: Map<string, string>
   /** Unknown barcodes queued for a lookup. */
   requests: Set<string>
+  /** Every code asked of the database, in order, repeats included. */
+  lookups: string[]
   /** The copies of a game still on the shelf, in the order they were added. */
   copiesOf(gameId: string): CollectionItem[]
   /** The first such copy, for tests that speak of "the" copy of a game. */
@@ -51,6 +53,10 @@ export function memoryBackend(
     /** Shelf names other people already hold. */
     takenSlugs?: string[]
     barcodePairs?: BarcodePair[]
+    /** The database's codes (migration 0009), which lookupBarcode answers from. */
+    codes?: CodeRow[]
+    /** Refuse every lookup for this reason, or ('fail') fail it like a dropped connection. */
+    lookup?: LookupRefusal | 'fail'
   } = {},
 ): { backend: ShelfBackend; state: MemoryState } {
   const listeners = new Set<(user: AuthUser | null, event: AuthEvent) => void>()
@@ -78,6 +84,7 @@ export function memoryBackend(
     collection: new Map(seeded.map((c) => [c.id, c])),
     barcodePairs: new Map((seed.barcodePairs ?? []).map((p) => [p.code, p.game_id])),
     requests: new Set(),
+    lookups: [],
     copiesOf(gameId) {
       return [...state.collection.values()].filter((c) => c.game_id === gameId && onShelf(c))
     },
@@ -185,6 +192,14 @@ export function memoryBackend(
     async saveBarcodePair(code, gameId) {
       requireUser()
       state.barcodePairs.set(code, gameId)
+    },
+    async lookupBarcode(code) {
+      state.lookups.push(code)
+      if (!state.user) throw new LookupRefused('signed-out')
+      if (seed.lookup === 'fail') throw new Error('Failed to fetch')
+      if (seed.lookup) throw new LookupRefused(seed.lookup)
+      if (!/^[0-9]{13}$/.test(code)) throw new LookupRefused('malformed')
+      return (seed.codes ?? []).find((r) => r.code === code) ?? null
     },
     async requestLookup(code) {
       requireUser()

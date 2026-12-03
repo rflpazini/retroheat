@@ -7,6 +7,8 @@ export type Loadable<T> =
 
 const cache = new Map<string, unknown>()
 const inflight = new Map<string, Promise<unknown>>()
+// Files the site does not have (a 404), remembered so each is asked for once.
+const missing = new Set<string>()
 
 export function dataURL(rel: string): string {
   return `${import.meta.env.BASE_URL}data/${rel}`
@@ -77,6 +79,24 @@ export function loadJson<T>(rel: string): Promise<T> {
   return loadCached<T>(dataURL(rel))
 }
 
+/**
+ * A file the site may not have yet, outside a component: null for a 404,
+ * remembered like a file, so a missing one costs one request a session. A
+ * request that failed (no signal, a server error) is not remembered: the
+ * next ask tries again.
+ */
+export async function loadOptional<T>(rel: string): Promise<T | null> {
+  const url = dataURL(rel)
+  if (missing.has(url)) return null
+  try {
+    return await loadCached<T>(url)
+  } catch (err) {
+    if (messageOf(err) !== '404') throw err
+    missing.add(url)
+    return null
+  }
+}
+
 /** One fetch per file, shared: the cache answers repeats and the in-flight map joins concurrent asks. */
 function loadCached<T>(url: string): Promise<T> {
   if (cache.has(url)) return Promise.resolve(cache.get(url) as T)
@@ -144,4 +164,5 @@ export function useJsonMany<T>(rels: string[]): Loadable<Map<string, T>> {
 export function resetCache() {
   cache.clear()
   inflight.clear()
+  missing.clear()
 }

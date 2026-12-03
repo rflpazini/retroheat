@@ -56,8 +56,16 @@ const PLATFORM_ALIASES: Record<string, Platform> = (() => {
   // "gameboy" on its own means the original; the Color and Advance are
   // named by their own abbreviations, which the short labels already give.
   m.gameboy = 'gb'
+  // The label gives "supernintendo" and the short label "snes"; the
+  // Super Famicom is the same console under its Japanese name.
+  m.supernes = 'snes'
+  m.superfamicom = 'snes'
+  m.sfc = 'snes'
   return m
 })()
+
+/** The longest console name a query may spell as separate words: "game boy advance". */
+const MAX_ALIAS_WORDS = 3
 
 export interface Parsed {
   /** Query words that are not a platform name. */
@@ -75,16 +83,28 @@ export interface Parsed {
 export function parse(query: string): Parsed {
   const words: string[] = []
   let platform: Platform | null = null
-  for (const w of fold(query).split(' ')) {
-    if (!w) continue
-    const p = PLATFORM_ALIASES[w]
-    if (p && platform === null) {
-      platform = p
+  const typed = fold(query).split(' ').filter(Boolean)
+  for (let i = 0; i < typed.length; i++) {
+    // "super nintendo" is typed as two words and named as one; the longest
+    // run of words that names a console wins, so "game boy advance" is not
+    // read as "game boy" plus a title word.
+    const n: number = platform === null ? aliasLength(typed, i) : 0
+    if (n > 0) {
+      platform = PLATFORM_ALIASES[typed.slice(i, i + n).join('')]
+      i += n - 1
       continue
     }
-    words.push(w)
+    words.push(typed[i])
   }
   return { words, platform }
+}
+
+/** How many words from i on spell a console's name together, or 0. */
+function aliasLength(typed: string[], i: number): number {
+  for (let n = Math.min(MAX_ALIAS_WORDS, typed.length - i); n > 0; n--) {
+    if (PLATFORM_ALIASES[typed.slice(i, i + n).join('')]) return n
+  }
+  return 0
 }
 
 export interface Hit<T> {

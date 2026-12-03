@@ -1,10 +1,12 @@
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useAccount } from '@/lib/account'
 import { useJson } from '@/lib/data'
 import { headlineFromMap, money } from '@/lib/format'
+import { useKnownGames } from '@/lib/library'
 import { usePriceIndex } from '@/lib/prices'
 import { underTarget } from '@/lib/shelf'
-import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
+import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile } from '@/lib/types'
 import { OtherPrices } from '@/components/OtherPrices'
 import { QuickAdd } from '@/components/QuickAdd'
 import { ShelfGate, ShelfRowControls, shelfButton } from '@/components/ShelfControls'
@@ -25,8 +27,11 @@ function SavedList() {
   const account = useAccount()
   const catalog = useJson<CatalogFile>('catalog.json')
   const { index, loading } = usePriceIndex()
+  const saved = account.saved
+  const ids = useMemo(() => (saved.status === 'ready' ? [...saved.data.keys()] : []), [saved])
+  const known = useKnownGames(ids, catalog)
 
-  if (account.saved.status === 'loading' || loading || catalog.status === 'loading') {
+  if (account.saved.status === 'loading' || loading || known.loading) {
     return (
       <Window title="Loading…">
         <p className="pixel text-[0.6rem]">Reading disk…</p>
@@ -37,7 +42,7 @@ function SavedList() {
     return <Message title="Could not load your saved games" detail={account.saved.error} />
   }
 
-  const byId = new Map<string, CatalogGame>(catalog.status === 'ready' ? catalog.data.games.map((g) => [g.id, g]) : [])
+  const byId = known.byId
   const rows = [...account.saved.data.values()].sort((a, b) =>
     (byId.get(a.game_id)?.title ?? a.game_id).localeCompare(byId.get(b.game_id)?.title ?? b.game_id),
   )
@@ -126,7 +131,7 @@ function SavedList() {
                           )}
                         </div>
                       ) : (
-                        <span className="text-xs text-[var(--muted-foreground)]">—</span>
+                        <span className="text-xs text-[var(--muted-foreground)]">{game?.library ? 'no price yet' : '—'}</span>
                       )}
                     </td>
                     {targets && (

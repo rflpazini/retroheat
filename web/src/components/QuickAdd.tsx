@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ScanBarcode } from 'lucide-react'
 import { useAccount } from '@/lib/account'
 import { useJson } from '@/lib/data'
-import { rank } from '@/lib/search'
-import { CONDITIONS, CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame, type Condition } from '@/lib/types'
+import { useGamesMatching, type KnownGame } from '@/lib/library'
+import { CONDITIONS, CONDITION_LABELS, platformShort, type CatalogFile, type Condition } from '@/lib/types'
 import { shelfButton } from '@/components/ShelfControls'
 import { Window } from '@/components/Window'
 
@@ -16,7 +16,9 @@ const toggle = (active: boolean) =>
 
 /**
  * Fill a shelf without opening every game: type a title, pick a condition,
- * done. Same ranking as the search palette, so "bully ps2" works here too.
+ * done. Same ranking as the search palette, so "bully ps2" works here too,
+ * and every other released game joins as the library finds it, marked as
+ * not priced yet: pricing starts once it is on a shelf.
  * Owning adds a copy each time, which is how a second cart of the same game
  * gets on the shelf; the keys show the conditions already held. As a window
  * it stands on its own; as a strip it sits on another window's header, the
@@ -28,11 +30,11 @@ export function QuickAdd({ mode, variant = 'window' }: { mode: 'save' | 'own'; v
   const [query, setQuery] = useState('')
   const [added, setAdded] = useState<string | null>(null)
 
-  const games = catalog.status === 'ready' ? catalog.data.games : []
-  const hits = useMemo(() => (query.trim() ? rank(query, games, 6) : []), [query, games])
+  const games = catalog.status === 'ready' ? catalog.data.games : NO_GAMES
+  const { hits, searching } = useGamesMatching(query, games)
   const label = mode === 'own' ? 'Add a game you own' : 'Save a game'
 
-  async function add(g: CatalogGame, condition?: Condition) {
+  async function add(g: KnownGame, condition?: Condition) {
     if (mode === 'own') await account.addCopy(g.id, condition ?? 'cib')
     else if (!account.isSaved(g.id)) await account.toggleSaved(g.id)
     setAdded(g.title)
@@ -43,14 +45,15 @@ export function QuickAdd({ mode, variant = 'window' }: { mode: 'save' | 'own'; v
     <>
       {hits.length > 0 && (
         <ul className="divide-y divide-dotted divide-[var(--input)]" aria-label="Matching games">
-          {hits.map(({ item: g }) => {
+          {hits.map((g) => {
             const held = new Set(account.copiesOf(g.id).map((c) => c.condition))
             const saved = account.isSaved(g.id)
             return (
               <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs">
                 <span>
                   <span className="font-semibold">{g.title}</span>
-                  <span className="eyebrow ml-2">{PLATFORM_SHORT[g.platform]}</span>
+                  <span className="eyebrow ml-2">{platformShort(g.platform)}</span>
+                  {g.library && <span className="eyebrow ml-2">no price yet</span>}
                   {held.size > 0 && <span className="eyebrow ml-2">on the shelf</span>}
                 </span>
                 {mode === 'own' ? (
@@ -78,7 +81,7 @@ export function QuickAdd({ mode, variant = 'window' }: { mode: 'save' | 'own'; v
         </ul>
       )}
       {query.trim() && hits.length === 0 && catalog.status === 'ready' && (
-        <p className="eyebrow">No tracked game matches “{query}”.</p>
+        <p className="eyebrow">{searching ? 'Looking through every released game…' : `No game matches “${query}”.`}</p>
       )}
       {added && !query && (
         <p className="text-xs" role="status">
@@ -140,3 +143,5 @@ export function QuickAdd({ mode, variant = 'window' }: { mode: 'save' | 'own'; v
     </Window>
   )
 }
+
+const NO_GAMES: KnownGame[] = []

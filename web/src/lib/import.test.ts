@@ -52,6 +52,14 @@ describe('platformNamed', () => {
     expect(platformNamed('Sega Dreamcast')).toBe('dreamcast')
     expect(platformNamed('Playstation Vita')).toBe('vita')
     expect(platformNamed('PSP')).toBe('psp')
+    expect(platformNamed('Super Nintendo')).toBe('snes')
+    expect(platformNamed('Super Nintendo Entertainment System')).toBe('snes')
+    expect(platformNamed('SNES')).toBe('snes')
+    expect(platformNamed('Super NES')).toBe('snes')
+    expect(platformNamed('Super Famicom')).toBe('snes')
+    expect(platformNamed('Nintendo Super Famicom')).toBe('snes')
+    expect(platformNamed('SFC')).toBe('snes')
+    expect(platformNamed('NES')).toBeNull()
     expect(platformNamed('Sega Saturn')).toBeNull()
     expect(platformNamed('')).toBeNull()
   })
@@ -80,21 +88,22 @@ describe('readRows', () => {
     expect(rows[0]).toMatchObject({ title: 'Bully', platform: 'ps2', condition: 'cib', paid_cents: 1850 })
     expect(rows[1]).toMatchObject({ title: 'Metroid Fusion', platform: 'gba', condition: 'loose', paid_cents: null, notes: 'gift' })
     expect(rows[2]).toMatchObject({ condition: 'new', paid_cents: 2500 })
-    expect(rows[3].skip).toMatch(/Super Nintendo/)
+    expect(rows[3]).toMatchObject({ title: 'Chrono Trigger', platform: 'snes', condition: 'cib' })
+    expect(rows[4].skip).toMatch(/Sega Genesis/)
   })
 
   it('reads its own export back by game id, and leaves sold copies where they are', () => {
     const items: CollectionItem[] = [
-      { id: 'c1', game_id: 'bully-ps2', condition: 'loose', added_at: '2026-09-07T00:00:00Z', paid_cents: 1250, acquired_on: '2024-10-08', notes: 'hi', edition: 'greatest-hits', barcode: '0083717200505' },
+      { id: 'c1', game_id: 'bully-ps2', condition: 'loose', added_at: '2026-09-07T00:00:00Z', paid_cents: 1250, acquired_on: '2024-10-08', notes: 'hi', edition: 'greatest-hits', barcode: '0000001000023' },
       { id: 'c2', game_id: 'okami-ps2', condition: 'cib', added_at: '2026-09-01T00:00:00Z', paid_cents: 1000, sold_cents: 4000, sold_on: '2026-09-12' },
     ]
     const byId = new Map(catalog.map((g) => [g.id, g]))
     const rows = readRows('retroheat', parseCSV(collectionCSV(items, byId, new Map())))
-    expect(rows[0]).toMatchObject({ game_id: 'bully-ps2', platform: 'ps2', condition: 'loose', paid_cents: 1250, acquired_on: '2024-10-08', notes: 'hi', edition: 'greatest-hits', barcode: '0083717200505' })
+    expect(rows[0]).toMatchObject({ game_id: 'bully-ps2', platform: 'ps2', condition: 'loose', paid_cents: 1250, acquired_on: '2024-10-08', notes: 'hi', edition: 'greatest-hits', barcode: '0000001000023' })
     expect(rows[1].skip).toMatch(/sold/i)
     expect(rows[1].edition).toBeUndefined()
     const [copy] = toCopies(matchRows(rows.slice(0, 1), catalog, {}))
-    expect(copy).toMatchObject({ edition: 'greatest-hits', barcode: '0083717200505' })
+    expect(copy).toMatchObject({ edition: 'greatest-hits', barcode: '0000001000023' })
   })
 
   it("brings a copy's region and serial back, and only a region its entry is not", () => {

@@ -14,17 +14,17 @@ import type { LatestFile, TrendingFile } from '../lib/types'
 import { Collection } from './Collection'
 import { Saved } from './Saved'
 import { AppShell as AppShellLazy } from '../components/AppShell'
+import { dataDir, repoData } from '../test/repo-data'
+import { fakeGames, libraryGame } from '../test/fake-library'
+import { GameSourceContext, type GameSource } from '../lib/library'
 
-const dataDir = path.resolve(__dirname, '../../../data')
 const present = fs.existsSync(path.join(dataDir, 'meta.json'))
 
 function serveLocalData() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    const file = path.join(dataDir, rel)
-    if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
-    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    return repoData(rel)
   })
 }
 
@@ -35,20 +35,17 @@ function serveTrimmedBoard(platform: string, keep: string[]) {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    const file = path.join(dataDir, rel)
-    if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
-    if (rel === `latest/${platform}.json`) {
-      const board = JSON.parse(fs.readFileSync(file, 'utf8')) as LatestFile
-      board.games = board.games.filter((g) => keep.includes(g.id))
-      return new Response(JSON.stringify(board), { status: 200 })
-    }
-    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    const served = repoData(rel)
+    if (rel !== `latest/${platform}.json` || !served.ok) return served
+    const board = (await served.json()) as LatestFile
+    board.games = board.games.filter((g) => keep.includes(g.id))
+    return new Response(JSON.stringify(board), { status: 200 })
   })
 }
 
 // No backend argument renders without a provider, which is what a build
 // without Supabase does; null-free backends render inside one.
-function renderAt(route: string, element: React.ReactNode, pattern: string, backend?: ShelfBackend) {
+function renderAt(route: string, element: React.ReactNode, pattern: string, backend?: ShelfBackend, games: GameSource = fakeGames([]).source) {
   const routes = (
     <Routes>
       <Route path={pattern} element={element} />
@@ -56,7 +53,9 @@ function renderAt(route: string, element: React.ReactNode, pattern: string, back
   )
   return render(
     <MemoryRouter initialEntries={[route]}>
-      {backend ? <AccountProvider backend={() => Promise.resolve(backend)}>{routes}</AccountProvider> : routes}
+      <GameSourceContext.Provider value={games}>
+        {backend ? <AccountProvider backend={() => Promise.resolve(backend)}>{routes}</AccountProvider> : routes}
+      </GameSourceContext.Provider>
     </MemoryRouter>,
   )
 }
@@ -552,17 +551,19 @@ describe.skipIf(!present)('the shelf pages against real collector output', () =>
     expect(screen.getByRole('button', { name: ownAs(priced.title, 'Loose') })).toBeDefined()
   })
 
-  function renderShell(route: string, routes: React.ReactNode, backend: ShelfBackend) {
+  function renderShell(route: string, routes: React.ReactNode, backend: ShelfBackend, games: GameSource = fakeGames([]).source) {
     return render(
       <MemoryRouter initialEntries={[route]}>
-        <AccountProvider backend={() => Promise.resolve(backend)}>
-          <Routes>
-            <Route path="/" element={<AppShellLazy />}>
-              <Route index element={<p>home page</p>} />
-              {routes}
-            </Route>
-          </Routes>
-        </AccountProvider>
+        <GameSourceContext.Provider value={games}>
+          <AccountProvider backend={() => Promise.resolve(backend)}>
+            <Routes>
+              <Route path="/" element={<AppShellLazy />}>
+                <Route index element={<p>home page</p>} />
+                {routes}
+              </Route>
+            </Routes>
+          </AccountProvider>
+        </GameSourceContext.Provider>
       </MemoryRouter>,
     )
   }
@@ -705,7 +706,7 @@ describe.skipIf(!present)('the shelf pages against real collector output', () =>
     if (!priced) return
     const { backend, state } = memoryBackend({
       user: testUser,
-      collection: [{ game_id: priced.id, condition: 'cib', added_at: '2026-09-07T00:00:00Z', barcode: '0083717200505' }],
+      collection: [{ game_id: priced.id, condition: 'cib', added_at: '2026-09-07T00:00:00Z', barcode: '0000001000023' }],
     })
     renderShell('/collection', <Route path="collection" element={<Collection />} />, backend)
     const user = userEvent.setup()
@@ -713,7 +714,7 @@ describe.skipIf(!present)('the shelf pages against real collector output', () =>
     await user.click(await screen.findByRole('button', { name: ownAs(priced.title, 'Complete') }))
     await user.click(await screen.findByRole('menuitem', { name: /get info/i }))
     const dialog = await screen.findByRole('dialog', { name: `${priced.title} Info` })
-    expect(dialog.textContent).toContain('Scanned from 0 83717 20050 5')
+    expect(dialog.textContent).toContain('Scanned from 0 00001 00002 3')
     const editions = within(dialog).getByRole('group', { name: 'Edition' })
     expect(within(editions).getByRole('button', { name: 'Standard' }).getAttribute('aria-pressed')).toBe('true')
     await user.click(within(editions).getByRole('button', { name: 'Greatest Hits' }))
@@ -1116,3 +1117,204 @@ function targetFor(title: string): string {
 function ownAs(title: string, condition?: string): string {
   return condition ? `Own ${title} as: ${condition}` : `Own ${title} as`
 }
+
+// Library games: released, named by the database's library, and not on the
+// catalog, so nothing prices them until someone keeps one.
+const GREGORY = 'gregory-horror-show-ps2'
+const DOSHIN = 'doshin-the-giant-gamecube'
+const library = [libraryGame(GREGORY, 'Gregory Horror Show', 'ps2', 'PAL', 2003), libraryGame(DOSHIN, 'Doshin the Giant', 'gamecube', 'PAL', 2002)]
+
+/** The repo's data, counting every request; the library is asked through its own fake. */
+function serveCounting() {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
+    calls.push(rel)
+    return repoData(rel)
+  })
+  return calls
+}
+
+describe.skipIf(!present)('shelves holding games the catalog does not price', () => {
+  const ps2 = JSON.parse(fs.readFileSync(path.join(dataDir, 'latest/ps2.json'), 'utf8')) as LatestFile
+  const priced = ps2.games.find((g) => g.prices.cib && g.prices.loose)
+
+  beforeEach(() => resetCache())
+
+  function renderShell(route: string, routes: React.ReactNode, backend: ShelfBackend, games: GameSource = fakeGames([]).source) {
+    return render(
+      <MemoryRouter initialEntries={[route]}>
+        <GameSourceContext.Provider value={games}>
+          <AccountProvider backend={() => Promise.resolve(backend)}>
+            <Routes>
+              <Route path="/" element={<AppShellLazy />}>
+                <Route index element={<p>home page</p>} />
+                {routes}
+              </Route>
+            </Routes>
+          </AccountProvider>
+        </GameSourceContext.Provider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('names a library copy, says it has no price yet, and leaves it out of the total, asking once for every such game', async () => {
+    if (!priced) return
+    const calls = serveCounting()
+    const games = fakeGames(library)
+    const { backend } = memoryBackend({
+      user: testUser,
+      collection: [
+        { game_id: priced.id, condition: 'loose', added_at: '2026-09-07T00:00:00Z' },
+        { game_id: GREGORY, condition: 'cib', added_at: '2026-09-08T00:00:00Z', region: 'PAL', serial: 'SLES-52063' },
+        { game_id: DOSHIN, condition: 'loose', added_at: '2026-09-01T00:00:00Z', sold_cents: 4000, sold_on: '2026-09-10' },
+      ],
+    })
+    renderAt('/collection', <Collection />, '/collection', backend, games.source)
+
+    const pane = await screen.findByRole('region', { name: /^my collection$/i })
+    const row = within(pane).getByRole('link', { name: 'Gregory Horror Show' }).closest('tr')!
+    expect(row.textContent).toMatch(/PS2 · PAL · SLES-52063/)
+    expect(row.textContent).not.toMatch(/no longer tracked/)
+    expect(within(row).getByText('no price yet')).toBeDefined()
+    // The sold library copy is named too.
+    const sold = within(pane).getByRole('region', { name: /^sold$/i })
+    expect(within(sold).getByRole('link', { name: 'Doshin the Giant' }).closest('tr')!.textContent).toMatch(/GCN/)
+
+    const about = screen.getByRole('region', { name: /about this shelf/i })
+    expect(about.textContent).toContain(money(priced.prices.loose!.median_cents))
+    expect(about.textContent).toMatch(/2 games · 1 priced · 1 unpriced at their condition \(1 not priced yet\)/)
+    // One call for the games the catalog does not list, and no price history asked for a game that has none.
+    await waitFor(() => expect(calls.some((c) => c.startsWith('history/'))).toBe(true))
+    expect(games.calls.byIds).toEqual([[DOSHIN, GREGORY]])
+    expect(calls).not.toContain(`history/${GREGORY}.json`)
+  })
+
+  it('asks the library nothing for a shelf the catalog covers', async () => {
+    if (!priced) return
+    serveCounting()
+    const games = fakeGames(library)
+    const { backend } = memoryBackend({ user: testUser, collection: [{ game_id: priced.id, condition: 'loose', added_at: '2026-09-07T00:00:00Z' }] })
+    renderAt('/collection', <Collection />, '/collection', backend, games.source)
+    await screen.findByRole('region', { name: /about this shelf/i })
+    expect(games.calls.byIds).toEqual([])
+  })
+
+  it('draws no error for a shelf of library games alone, which have no history to draw', async () => {
+    serveCounting()
+    const { backend } = memoryBackend({ user: testUser, collection: [{ game_id: GREGORY, condition: 'cib', added_at: '2026-09-08T00:00:00Z' }] })
+    renderAt('/collection', <Collection />, '/collection', backend, fakeGames(library).source)
+    await screen.findByRole('link', { name: 'Gregory Horror Show' })
+    await waitFor(() => expect(document.body.textContent).toMatch(/the line draws itself as days go by/i))
+    expect(screen.queryByText(/price history could not be loaded/i)).toBeNull()
+  })
+
+  it('lists a saved library game by name, with no price yet', async () => {
+    serveCounting()
+    const { backend } = memoryBackend({ user: testUser, saved: [GREGORY] })
+    renderAt('/saved', <Saved />, '/saved', backend, fakeGames(library).source)
+    const row = (await screen.findByRole('link', { name: 'Gregory Horror Show' })).closest('tr')!
+    expect(row.textContent).toMatch(/PS2/)
+    expect(within(row).getByText('no price yet')).toBeDefined()
+  })
+
+  it('exports a library copy with its title and platform', async () => {
+    const { backend } = memoryBackend({ user: testUser, collection: [{ game_id: GREGORY, condition: 'cib', added_at: '2026-09-08T00:00:00Z' }] })
+    serveCounting()
+    const blobs: Blob[] = []
+    URL.createObjectURL = (b: Blob | MediaSource) => {
+      blobs.push(b as Blob)
+      return 'blob:shelf'
+    }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderShell('/collection', <Route path="collection" element={<Collection />} />, backend, fakeGames(library).source)
+    const user = userEvent.setup()
+    await screen.findByRole('link', { name: 'Gregory Horror Show' })
+    await user.click(screen.getByRole('button', { name: 'File' }))
+    await user.click(await screen.findByRole('menuitem', { name: /export collection/i }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    const text = await new Promise<string>((resolve) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result))
+      r.readAsText(blobs[0])
+    })
+    expect(text).toContain(`${GREGORY},Gregory Horror Show,ps2,PAL,cib`)
+    click.mockRestore()
+  })
+
+  it('names a library game in its Info window, and takes its region from the library', async () => {
+    serveCounting()
+    const { backend } = memoryBackend({
+      user: testUser,
+      collection: [{ game_id: GREGORY, condition: 'cib', added_at: '2026-09-08T00:00:00Z', region: 'PAL' }],
+    })
+    renderShell('/collection', <Route path="collection" element={<Collection />} />, backend, fakeGames(library).source)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: ownAs('Gregory Horror Show', 'Complete') }))
+    await user.click(await screen.findByRole('menuitem', { name: /get info/i }))
+    const info = await screen.findByRole('dialog', { name: 'Gregory Horror Show Info' })
+    // The library calls the game PAL, so a PAL copy is its own release, not another market's.
+    expect(info.textContent).not.toMatch(/prices here are for the/i)
+  })
+
+  it('quick-add puts any released game on the shelf by name, with no price yet, and names it without asking again', async () => {
+    serveCounting()
+    const games = fakeGames(library)
+    const { backend, state } = memoryBackend({ user: testUser })
+    renderAt('/collection', <Collection />, '/collection', backend, games.source)
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByLabelText(/add a game you own/i), 'gregory')
+    const group = await screen.findByRole('group', { name: /add gregory horror show as/i })
+    expect(group.closest('li')!.textContent).toMatch(/PS2.*no price yet/)
+    await user.click(within(group).getByRole('button', { name: /loose/i }))
+
+    await waitFor(() => expect(state.copyOf(GREGORY)?.condition).toBe('loose'))
+    const row = (await screen.findByRole('link', { name: 'Gregory Horror Show' })).closest('tr')!
+    expect(within(row).getByText('no price yet')).toBeDefined()
+    expect(games.calls.search).toEqual(['gregory'])
+    expect(games.calls.byIds).toEqual([])
+  })
+
+  it('quick-add waits for the search before saying nothing matches', async () => {
+    serveCounting()
+    let release = () => {}
+    const games = fakeGames(library, { hold: new Promise<void>((r) => (release = r)) })
+    const { backend } = memoryBackend({ user: testUser })
+    renderAt('/collection', <Collection />, '/collection', backend, games.source)
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByLabelText(/add a game you own/i), 'zzyzx')
+    expect(await screen.findByText(/looking through every released game/i)).toBeDefined()
+    expect(screen.queryByText(/no game matches/i)).toBeNull()
+    release()
+    expect(await screen.findByText(/no game matches “zzyzx”/i)).toBeDefined()
+  })
+
+  it('quick-add saves a game the catalog does not price, too', async () => {
+    serveCounting()
+    const { backend, state } = memoryBackend({ user: testUser })
+    renderAt('/saved', <Saved />, '/saved', backend, fakeGames(library).source)
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/save a game/i), 'doshin')
+    const item = (await screen.findByText('Doshin the Giant')).closest('li')!
+    await user.click(within(item).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(state.saved.has(DOSHIN)).toBe(true))
+  })
+
+  it('names a library game in the window that asks what it cost, when it joins the shelf from its page', async () => {
+    serveCounting()
+    const { backend, state } = memoryBackend({ user: testUser })
+    const { Game } = await import('./Game')
+    renderShell(`/g/${DOSHIN}`, <Route path="g/:id" element={<Game />} />, backend, fakeGames(library).source)
+    const user = userEvent.setup()
+    const group = await screen.findByRole('group', { name: /condition owned/i })
+    await user.click(within(group).getByRole('button', { name: /loose/i }))
+    const dialog = await screen.findByRole('dialog', { name: /on the shelf/i })
+    await waitFor(() => expect(dialog.textContent).toMatch(/Doshin the Giant/))
+    await user.type(within(dialog).getByRole('textbox', { name: /paid for doshin the giant/i }), '30{Enter}')
+    await waitFor(() => expect(state.copyOf(DOSHIN)?.paid_cents).toBe(3000))
+  })
+})

@@ -3,9 +3,11 @@ import {
   BARCODE_COLUMNS,
   REGION_COLUMNS,
   IMPORT_CHUNK,
+  lookupFailure,
   type AuthEvent,
   type AuthUser,
   type BarcodePair,
+  type CodeRow,
   type CollectionItem,
   type NewCopy,
   type Profile,
@@ -250,6 +252,13 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
         client.from('barcode_reports').upsert({ user_id, code, game_id: gameId, created_at: new Date().toISOString() }, { onConflict: 'user_id,code' }),
       )
       check(error)
+    },
+    async lookupBarcode(code) {
+      // One code at a time, signed in, counted per day by the database
+      // (0009): the site never holds a list of codes to look through.
+      const { data, error } = await retryOnClockSkew(() => client.rpc('lookup_barcode', { p_code: code }))
+      if (error) throw lookupFailure(error)
+      return ((data ?? []) as CodeRow[])[0] ?? null
     },
     async requestLookup(code) {
       const user_id = await uid()

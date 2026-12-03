@@ -4,54 +4,66 @@ import path from 'node:path'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { AccountProvider } from '../lib/account'
+import { AccountProvider, useAccount } from '../lib/account'
+import { GameSourceContext, type GameSource } from '../lib/library'
 import { resetCache } from '../lib/data'
 import { memoryBackend, testUser } from '../lib/shelf-memory'
 import { money } from '../lib/format'
-import type { BarcodeIndexFile } from '../lib/barcode'
+import { formatBarcode, type BarcodeIndexFile } from '../lib/barcode'
 import type { ScanDeps } from '../lib/scanner'
 import { fakeScanner } from '../lib/scanner-fake'
 import type { CatalogFile, PriceIndexFile } from '../lib/types'
 import { AppShell } from '../components/AppShell'
 import { PriceCheck } from './PriceCheck'
+import { dataDir, repoData } from '../test/repo-data'
+import { codeRow, fakeCode, fakeGames, libraryGame } from '../test/fake-library'
 
-const dataDir = path.resolve(__dirname, '../../../data')
 const present = fs.existsSync(path.join(dataDir, 'barcodes.json'))
 
 function serveLocalData() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    const file = path.join(dataDir, rel)
-    if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
-    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    return repoData(rel)
   })
 }
 
 const read = <T,>(rel: string): T => JSON.parse(fs.readFileSync(path.join(dataDir, rel), 'utf8')) as T
 
 /** A barcode in the real index whose game has a complete-copy price today. */
-function pricedCode(): { code: string; title: string; cib: number } | null {
+function pricedCode(): { code: string; id: string; title: string; cib: number } | null {
   if (!present) return null
   const codes = read<BarcodeIndexFile>('barcodes.json').codes
   const prices = read<PriceIndexFile>('prices.json').games
   const titles = new Map(read<CatalogFile>('catalog.json').games.map((g) => [g.id, g.title]))
   for (const [code, { id, variant }] of Object.entries(codes)) {
     const cib = prices[id]?.prices.cib
-    if (!variant && cib && code.startsWith('0') && titles.has(id)) return { code, title: titles.get(id)!, cib }
+    if (!variant && cib && code.startsWith('0') && titles.has(id)) return { code, id, title: titles.get(id)!, cib }
   }
   return null
 }
 
-function renderCheck(route = '/check', backend?: Parameters<typeof AccountProvider>[0]['backend'], scanDeps?: ScanDeps) {
+function renderCheck(route = '/check', backend?: Parameters<typeof AccountProvider>[0]['backend'], scanDeps?: ScanDeps, games?: GameSource) {
   const routes = (
     <Routes>
-      <Route path="/check" element={<PriceCheck scanDeps={scanDeps} />} />
+      <Route
+        path="/check"
+        element={
+          <>
+            <PriceCheck scanDeps={scanDeps} />
+            <SignInProbe />
+          </>
+        }
+      />
     </Routes>
   )
-  return render(
-    <MemoryRouter initialEntries={[route]}>{backend ? <AccountProvider backend={backend}>{routes}</AccountProvider> : routes}</MemoryRouter>,
-  )
+  const page = backend ? <AccountProvider backend={backend}>{routes}</AccountProvider> : routes
+  return render(<MemoryRouter initialEntries={[route]}>{games ? <GameSourceContext.Provider value={games}>{page}</GameSourceContext.Provider> : page}</MemoryRouter>)
+}
+
+/** Says when the page asked for the sign-in window, which the shell draws. */
+function SignInProbe() {
+  return useAccount().signInOpen ? <p>sign-in window open</p> : null
 }
 
 describe.skipIf(!present)('the price check counter', () => {
@@ -103,7 +115,7 @@ describe.skipIf(!present)('the price check counter', () => {
     renderCheck()
     const user = userEvent.setup()
     // A valid UPC no box in the catalog carries.
-    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '012345678905{Enter}')
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '000009000018{Enter}')
     expect(await screen.findByText(/not in the catalog yet/i, { selector: 'p[role="status"]' })).toBeDefined()
     await user.type(screen.getByRole('textbox', { name: /which game is it/i }), hit.title)
     const picks = await screen.findAllByRole('button', { name: new RegExp(`^${hit.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) })
@@ -122,30 +134,9 @@ describe.skipIf(!present)('the price check counter', () => {
     const { backend, state } = memoryBackend({ user: testUser })
     renderCheck('/check', () => Promise.resolve(backend))
     const user = userEvent.setup()
-    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '012345678905{Enter}')
-    await waitFor(() => expect(state.requests.has('0012345678905')).toBe(true))
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '000009000018{Enter}')
+    await waitFor(() => expect(state.requests.has('0000009000018')).toBe(true))
     expect(await screen.findByText(/queued to be looked up on eBay/i)).toBeDefined()
-  })
-
-  it('says why the lookup could not place a code it already tried', async () => {
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      const url = String(input)
-      const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-      if (rel === 'scanned.json') {
-        return new Response(
-          JSON.stringify({ as_of: '2026-12-02', codes: { '0045496830236': { status: 'unresolved', reason: 'platform not tracked yet: Super Nintendo', product: 'Super Metroid (Super Nintendo, 1994)', checked: '2026-12-02' } } }),
-          { status: 200 },
-        )
-      }
-      const file = path.join(dataDir, rel)
-      if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
-      return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
-    })
-    renderCheck()
-    const user = userEvent.setup()
-    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '045496830236{Enter}')
-    expect(await screen.findByText(/platform not tracked yet: Super Nintendo/)).toBeDefined()
-    expect(document.body.textContent).toContain('Super Metroid (Super Nintendo, 1994)')
   })
 })
 
@@ -192,8 +183,8 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
     const dialog = await screen.findByRole('dialog', { name: /scan to the counter/i })
     await within(dialog).findByText(/point the camera/i, {}, { timeout: 3000 })
     // A valid UPC no box in the catalog carries.
-    view.code = '012345678905'
-    const row = await within(dialog).findByText('0 12345 67890 5', {}, { timeout: 3000 })
+    view.code = '000009000018'
+    const row = await within(dialog).findByText('0 00009 00001 8', {}, { timeout: 3000 })
     expect(row.closest('li')?.textContent).toMatch(/pick the game on the counter/i)
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
     expect(await screen.findByRole('textbox', { name: /which game is it/i })).toBeDefined()
@@ -268,8 +259,215 @@ describe.skipIf(!present)('getting a box onto the counter without typing it', ()
   it('does not take a person typing for a reader', async () => {
     renderCheck()
     const user = userEvent.setup({ delay: 80 })
-    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '012345678905{Enter}')
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), '000009000018{Enter}')
     expect(await screen.findByText(/not in the catalog yet/i, { selector: 'p[role="status"]' })).toBeDefined()
     expect(screen.getByText(/no barcode reader detected/i)).toBeDefined()
   }, 10_000)
+})
+
+/** A catalog game with a complete-copy price today: its id and title only, never its barcodes. */
+function pricedGame(): { id: string; title: string; cib: number } | null {
+  if (!present) return null
+  const prices = read<PriceIndexFile>('prices.json').games
+  const game = read<CatalogFile>('catalog.json').games.find((g) => g.variant === 'none' && prices[g.id]?.prices.cib)
+  return game ? { id: game.id, title: game.title, cib: prices[game.id].prices.cib! } : null
+}
+
+// Made-up games and codes: nothing here is a real box. Made-Up Quest is a US
+// game the catalog does not price; its PAL box is another release of it.
+const quest = libraryGame('made-up-quest-ps2', 'Made-Up Quest', 'ps2', 'NTSC-U', 2004)
+const QUEST = fakeCode('200000000001')
+const QUEST_PAL = fakeCode('200000000002')
+const PRICED = fakeCode('200000000003')
+const NOBODY = fakeCode('200000000004')
+const questRows = [codeRow(QUEST, quest, { serial: 'SLUS-00001' }), codeRow(QUEST_PAL, quest, { region: 'PAL', serial: 'SLES-00001' })]
+
+function gate() {
+  let open!: () => void
+  const promise = new Promise<void>((r) => (open = r))
+  return { promise, open }
+}
+
+const counterLines = () => within(screen.getByRole('list', { name: 'On the counter' })).getAllByRole('listitem')
+const type = async (code: string) => {
+  const field = screen.getByRole('textbox', { name: 'Barcode' })
+  fireEvent.change(field, { target: { value: code } })
+  fireEvent.submit(field.closest('form')!)
+}
+
+describe.skipIf(!present)('the counter knows every released game, priced or not', () => {
+  const priced = pricedGame()
+
+  beforeEach(() => {
+    resetCache()
+    serveLocalData()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it('names a box the catalog does not price, with its region and serial, and says when pricing starts', async () => {
+    const { backend, state } = memoryBackend({ user: testUser, codes: questRows })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await type(QUEST_PAL)
+
+    const item = (await screen.findByRole('link', { name: 'Made-Up Quest' })).closest('li')!
+    expect(item.textContent).toContain(`PS2 · PAL box · SLES-00001 · ${formatBarcode(QUEST_PAL)}`)
+    expect(within(item).getByText('No price yet')).toBeDefined()
+    expect(item.textContent).toMatch(/pricing starts with the next weekly check once it is on a shelf/i)
+    // Not counted as a zero, and not sent to be looked up: the database already knows it.
+    expect(screen.getByText(/0 of 1 priced/)).toBeDefined()
+    expect(document.body.textContent).not.toMatch(/not in the catalog yet/i)
+    expect(state.requests.size).toBe(0)
+  })
+
+  it('says only that a box nobody knows was queued for a lookup, and reads no file about it', async () => {
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
+      fetched.push(rel)
+      return repoData(rel)
+    })
+    const { backend, state } = memoryBackend({ user: testUser, codes: questRows })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await type(NOBODY)
+
+    await waitFor(() => expect(state.requests.has(NOBODY)).toBe(true))
+    const line = await screen.findByText(new RegExp(`${formatBarcode(NOBODY)} · queued for a lookup`))
+    expect(line).toBeDefined()
+    expect(await screen.findByText(/queued to be looked up on eBay/i)).toBeDefined()
+    // What the scheduled lookup made of anybody's code is never published, so nothing asks.
+    expect(fetched).not.toContain('scanned.json')
+    expect(fetched.some((rel) => rel.startsWith('codes/') || rel.startsWith('library/'))).toBe(false)
+  })
+
+  it('keeps every box of a reader burst in the order scanned while a lookup is slow, asking once per code', async () => {
+    if (!priced) return
+    const rows = [...questRows, codeRow(PRICED, libraryGame(priced.id, priced.title, 'ps2', 'NTSC-U', null, true))]
+    const { backend, state } = memoryBackend({ user: testUser, codes: rows })
+    const slow = gate()
+    const ask = backend.lookupBarcode.bind(backend)
+    backend.lookupBarcode = async (code) => {
+      if (code !== PRICED) await slow.promise
+      return ask(code)
+    }
+    renderCheck('/check', () => Promise.resolve(backend))
+    await screen.findByText(/no barcode reader detected/i)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    for (const code of [QUEST, PRICED, QUEST_PAL, QUEST]) for (const key of [...code, 'Enter']) fireEvent.keyDown(window, { key })
+
+    // The priced box behind the slow ones is named at once, and the slow ones wait in their places.
+    await screen.findByRole('link', { name: priced.title })
+    let lines = counterLines()
+    expect(lines).toHaveLength(4)
+    expect(lines[0].textContent).toMatch(/looking up/i)
+    expect(lines[1].textContent).toMatch(/looking up/i)
+    expect(lines[3].textContent).toMatch(/looking up/i)
+
+    slow.open()
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Made-Up Quest' })).toHaveLength(3))
+    lines = counterLines()
+    expect(lines.map((l) => l.querySelector('a')?.textContent)).toEqual(['Made-Up Quest', 'Made-Up Quest', priced.title, 'Made-Up Quest'])
+    expect(lines[1].textContent).toContain('PAL box')
+    // The repeated box cost no second lookup.
+    expect(state.lookups.filter((c) => c === QUEST)).toHaveLength(1)
+  })
+
+  it('says the lookup could not be reached, rather than calling a box unknown or queuing it', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (String(input).includes('/data/barcodes.json')) throw new TypeError('Failed to fetch')
+      return repoData(String(input).slice(String(input).indexOf('/data/') + 6))
+    })
+    const { backend, state } = memoryBackend({ user: testUser, lookup: 'fail' })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await type(QUEST)
+    expect(await screen.findByText(/could not be reached/i, { selector: 'p[role="status"]' })).toBeDefined()
+    expect(screen.queryByText(/not in the catalog yet/i)).toBeNull()
+    // The line says the same, and the game can still be picked by name to price it.
+    expect(counterLines()[0].textContent).toContain(`${formatBarcode(QUEST)} · could not be looked up without a signal`)
+    expect(screen.getByRole('textbox', { name: /which game is it/i })).toBeDefined()
+    expect(state.requests.size).toBe(0)
+  })
+
+  it('signed out, asks for a sign-in to identify a box the catalog barcodes do not have', async () => {
+    const { backend, state } = memoryBackend({ codes: questRows })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await screen.findByText(/no barcode reader detected/i)
+    await type(QUEST)
+    expect(await screen.findByText(/sign in to identify/i, { selector: 'p[role="status"]' })).toBeDefined()
+    expect(counterLines()[0].textContent).toContain('sign in to identify this box')
+    expect(state.lookups).toEqual([])
+    fireEvent.click(within(counterLines()[0]).getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('sign-in window open')).toBeDefined()
+  })
+
+  it("says plainly when the day's lookups are used up", async () => {
+    const { backend, state } = memoryBackend({ user: testUser, lookup: 'limit' })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await type(QUEST)
+    expect(await screen.findByText(/as many barcodes as a day allows/i, { selector: 'p[role="status"]' })).toBeDefined()
+    expect(counterLines()[0].textContent).toMatch(/lookups are used up for today/i)
+    expect(state.requests.size).toBe(0)
+  })
+
+  it('finds any released game by hand for a box nobody knows, and the box is still queued', async () => {
+    const { source, calls } = fakeGames([quest])
+    const { backend, state } = memoryBackend({ user: testUser })
+    renderCheck('/check', () => Promise.resolve(backend), undefined, source)
+    await type(NOBODY)
+    expect(await screen.findByText(/not in the catalog yet/i, { selector: 'p[role="status"]' })).toBeDefined()
+    await waitFor(() => expect(state.requests.has(NOBODY)).toBe(true))
+    expect(calls.search).toEqual([])
+
+    fireEvent.change(screen.getByRole('textbox', { name: /which game is it/i }), { target: { value: 'made-up' } })
+    fireEvent.click(await screen.findByRole('button', { name: /^Made-Up Quest · PS2 · no price yet/ }))
+    const item = (await screen.findByRole('link', { name: 'Made-Up Quest' })).closest('li')!
+    expect(within(item).getByText('No price yet')).toBeDefined()
+    expect(calls.search).toEqual(['made-up'])
+  })
+
+  it('puts a library game on the shelf under its id, with the serial, and the region only when it is not the game’s', async () => {
+    const { backend, state } = memoryBackend({ user: testUser, codes: questRows })
+    renderCheck('/check', () => Promise.resolve(backend))
+    await type(QUEST)
+    await type(QUEST_PAL)
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Made-Up Quest' })).toHaveLength(2))
+
+    for (const button of await screen.findAllByRole('button', { name: 'Add to my shelf' })) fireEvent.click(button)
+    await waitFor(() => expect(state.copiesOf(quest.id)).toHaveLength(2))
+    const [pal, us] = state.copiesOf(quest.id)
+    expect(pal).toMatchObject({ barcode: QUEST_PAL, region: 'PAL', serial: 'SLES-00001', condition: 'cib' })
+    expect(us).toMatchObject({ barcode: QUEST, region: null, serial: 'SLUS-00001' })
+  })
+})
+
+describe.skipIf(!present)('a box sent to the counter before the account has loaded', () => {
+  const priced = pricedGame()
+
+  beforeEach(() => {
+    resetCache()
+    serveLocalData()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it("names it from the reader's own pairing, and asks and queues nothing, however early it arrives", async () => {
+    if (!priced) return
+    // A code nobody knows, which this person paired by hand on another device.
+    const { backend, state } = memoryBackend({ user: testUser, barcodePairs: [{ code: NOBODY, game_id: priced.id }] })
+    renderCheck(`/check?code=${NOBODY}`, () => Promise.resolve(backend))
+    expect(await screen.findByRole('link', { name: priced.title })).toBeDefined()
+    expect(screen.queryByText(/not in the catalog yet/i)).toBeNull()
+    expect(state.lookups).toEqual([])
+    expect(state.requests.size).toBe(0)
+  })
+
+  it('looks the box up without them when the pairings never come, and the next box waits for nothing', async () => {
+    const { backend } = memoryBackend({ user: testUser, codes: questRows })
+    backend.listBarcodePairs = () => new Promise(() => {})
+    renderCheck(`/check?code=${QUEST}`, () => Promise.resolve(backend))
+    expect(await screen.findByRole('link', { name: 'Made-Up Quest' }, { timeout: 5000 })).toBeDefined()
+    await type(QUEST_PAL)
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Made-Up Quest' })).toHaveLength(2), { timeout: 1000 })
+  }, 8000)
 })

@@ -10,6 +10,7 @@ import { useAccount } from '@/lib/account'
 import { useCurrency } from '@/lib/currency'
 import { loadJson } from '@/lib/data'
 import { collectionCSV, download, exportName, savedCSV } from '@/lib/export'
+import { loadKnownGames, useGameSource } from '@/lib/library'
 import { PLATFORMS, PLATFORM_LABELS, type CatalogFile, type PriceIndexFile } from '@/lib/types'
 
 /**
@@ -28,6 +29,7 @@ export function MenuBar({
 }) {
   const navigate = useNavigate()
   const account = useAccount()
+  const games = useGameSource()
   const currency = useCurrency()
   const [aboutOpen, setAboutOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -46,12 +48,12 @@ export function MenuBar({
   // picked; a menu that is never used should cost nothing.
   async function exportList(kind: 'collection' | 'saved') {
     const [catalog, prices] = await Promise.all([loadJson<CatalogFile>('catalog.json'), loadJson<PriceIndexFile>('prices.json')])
-    const byId = new Map(catalog.games.map((g) => [g.id, g]))
     const index = new Map(Object.entries(prices.games))
-    const text =
-      kind === 'collection'
-        ? collectionCSV(account.collection.status === 'ready' ? [...account.collection.data.values()] : [], byId, index)
-        : savedCSV(account.saved.status === 'ready' ? [...account.saved.data.values()] : [], byId, index)
+    const copies = account.collection.status === 'ready' ? [...account.collection.data.values()] : []
+    const saved = account.saved.status === 'ready' ? [...account.saved.data.values()] : []
+    // Games the catalog does not list are named by the library, asked for only for them.
+    const byId = await loadKnownGames((kind === 'collection' ? copies : saved).map((x) => x.game_id), catalog, games)
+    const text = kind === 'collection' ? collectionCSV(copies, byId, index) : savedCSV(saved, byId, index)
     download(exportName(kind), text)
   }
 

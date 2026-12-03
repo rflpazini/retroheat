@@ -68,7 +68,7 @@ describe('writing to a store that predates a migration', () => {
 
   it('writes again without the columns the store does not have yet, so the copy still lands', async () => {
     const run = vi.fn(async (rows: Record<string, unknown>[]) => ('barcode' in rows[0] ? missing : { data: rows, error: null }))
-    const result = await retryWithoutColumns([{ game_id: 'okami-ps2', barcode: '0013388250089', edition: null }], ['edition', 'barcode'], run)
+    const result = await retryWithoutColumns([{ game_id: 'okami-ps2', barcode: '0000003000014', edition: null }], ['edition', 'barcode'], run)
     expect(result.error).toBeNull()
     expect(run).toHaveBeenCalledTimes(2)
     expect(run.mock.calls[1][0]).toEqual([{ game_id: 'okami-ps2' }])
@@ -84,14 +84,14 @@ describe('writing to a store that predates a migration', () => {
         if (!col) return { data: rows, error: null }
         return { data: null, error: { code: 'PGRST204', message: `Could not find the '${col}' column of 'collection_items' in the schema cache` } }
       })
-    const row = { game_id: 'okami-ps2', condition: 'cib', barcode: '4976219001234', edition: null, region: 'NTSC-J', serial: 'SLPM-66374' }
+    const row = { game_id: 'okami-ps2', condition: 'cib', barcode: '4900000000306', edition: null, region: 'NTSC-J', serial: 'SLPM-66374' }
     const insert = (run: ReturnType<typeof lacks>) =>
       retryWithoutColumns([row], ['region', 'serial'], (outer) => retryWithoutColumns(outer, ['edition', 'barcode'], run))
 
     const with0006 = lacks(['game_id', 'condition', 'barcode', 'edition'])
     const kept = await insert(with0006)
     expect(kept.error).toBeNull()
-    expect(kept.data).toEqual([{ game_id: 'okami-ps2', condition: 'cib', barcode: '4976219001234', edition: null }])
+    expect(kept.data).toEqual([{ game_id: 'okami-ps2', condition: 'cib', barcode: '4900000000306', edition: null }])
 
     const neither = lacks(['game_id', 'condition'])
     const bare = await insert(neither)

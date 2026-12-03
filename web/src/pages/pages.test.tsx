@@ -10,25 +10,25 @@ import { Platform } from './Platform'
 import { About } from './About'
 import { AppShell } from '../components/AppShell'
 import { PLATFORMS, PLATFORM_LABELS } from '../lib/types'
+import { dataDir, repoData } from '../test/repo-data'
+import { forgetGames } from '../lib/library'
 
 // These render against the collector's real output rather than hand-made
 // fixtures, so a change to the emitted JSON shape fails here instead of in
 // production.
 
-const dataDir = path.resolve(__dirname, '../../../data')
 const present = fs.existsSync(path.join(dataDir, 'meta.json'))
 
 function serveLocalData() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
-    const file = path.join(dataDir, rel)
-    if (!fs.existsSync(file)) {
-      return new Response('{}', { status: 404 })
-    }
-    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    return repoData(rel)
   })
 }
+
+// A game the database's library names and the catalog does not price.
+const gregory = { id: 'gregory-horror-show-ps2', title: 'Gregory Horror Show', platform: 'ps2', region: 'PAL', year: 2003, in_catalog: false }
 
 function renderAt(route: string, element: React.ReactNode, pattern: string) {
   return render(
@@ -43,6 +43,7 @@ function renderAt(route: string, element: React.ReactNode, pattern: string) {
 describe.skipIf(!present)('pages render against real collector output', () => {
   beforeEach(() => {
     resetCache()
+    forgetGames()
     serveLocalData()
   })
 
@@ -102,6 +103,36 @@ describe.skipIf(!present)('pages render against real collector output', () => {
 
     renderAt('/u/nobody', <PublicShelf />, '/u/:slug')
     await waitFor(() => expect(document.body.textContent).toMatch(/no such shelf/i))
+    vi.unstubAllEnvs()
+  })
+
+  it('names a library game on a public shelf, with no price yet, and adds nothing for it to the value', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co')
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key')
+    const { PublicShelf } = await import('./PublicShelf')
+    const serve = globalThis.fetch
+    const asked: unknown[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      // The library answers the anonymous key through games_by_ids, as a public shelf has no session.
+      if (url === 'https://example.supabase.co/rest/v1/rpc/games_by_ids') {
+        asked.push(JSON.parse(String(init?.body)))
+        return new Response(JSON.stringify([gregory]), { status: 200 })
+      }
+      if (!url.startsWith('https://example.supabase.co/')) return serve(input, init)
+      if (url.includes('/rest/v1/public_profiles')) return new Response(JSON.stringify([{ slug: 'rafa' }]), { status: 200 })
+      return new Response(JSON.stringify([{ game_id: 'gregory-horror-show-ps2', condition: 'cib', added_at: '2026-09-07T00:00:00Z', paid_cents: null }]), {
+        status: 200,
+      })
+    })
+    renderAt('/u/rafa', <PublicShelf />, '/u/:slug')
+    const row = (await screen.findByRole('link', { name: 'Gregory Horror Show' })).closest('tr')!
+    expect(row.textContent).toMatch(/PS2/)
+    expect(row.textContent).not.toMatch(/no longer tracked/)
+    expect(within(row).getByText('no price yet')).toBeDefined()
+    const { money } = await import('../lib/format')
+    expect(document.body.textContent).toContain(money(0))
+    expect(asked).toEqual([{ p_ids: ['gregory-horror-show-ps2'] }])
     vi.unstubAllEnvs()
   })
 
@@ -222,6 +253,7 @@ describe.skipIf(!present)('the sample-data notice fails closed', () => {
 describe.skipIf(!present)('the shell behaves like an operating system', () => {
   beforeEach(() => {
     resetCache()
+    forgetGames()
     serveLocalData()
   })
 
@@ -288,7 +320,7 @@ describe.skipIf(!present)('the shell behaves like an operating system', () => {
 
     await user.click(screen.getByRole('button', { name: 'File' }))
     await waitFor(() => expect(screen.getByText('Open PlayStation 2')).toBeDefined())
-    for (const label of ['Open GameCube', 'Open Dreamcast', 'Open Game Boy Advance', 'Open Trending']) {
+    for (const label of ['Open GameCube', 'Open Super Nintendo', 'Open Dreamcast', 'Open Game Boy Advance', 'Open Trending']) {
       expect(screen.getByText(label)).toBeDefined()
     }
 
@@ -325,6 +357,7 @@ describe.skipIf(!present)('the shell behaves like an operating system', () => {
 describe.skipIf(!present)('the game page explains the game, not just the price', () => {
   beforeEach(() => {
     resetCache()
+    forgetGames()
     serveLocalData()
   })
 
@@ -350,6 +383,41 @@ describe.skipIf(!present)('the game page explains the game, not just the price',
     resetCache()
     renderAt('/g/no-such-game-n64', <Game />, '/g/:id')
     await waitFor(() => expect(document.body.textContent).toMatch(/No such game/i))
+  })
+
+  it('shows a game the library names and the catalog does not price, with no price yet instead of not found', async () => {
+    const { Game } = await import('./Game')
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co')
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key')
+    const calls: string[] = []
+    const serve = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      calls.push(url.includes('/data/') ? url.slice(url.indexOf('/data/') + '/data/'.length) : url)
+      if (url === 'https://example.supabase.co/rest/v1/rpc/games_by_ids') {
+        const ids = (JSON.parse(String(init?.body)) as { p_ids: string[] }).p_ids
+        return new Response(JSON.stringify(ids.includes(gregory.id) ? [gregory] : []), { status: 200 })
+      }
+      return serve(input, init)
+    })
+    const first = renderAt('/g/gregory-horror-show-ps2', <Game />, '/g/:id')
+    expect(await screen.findByRole('heading', { name: 'Gregory Horror Show' })).toBeDefined()
+    const text = document.body.textContent ?? ''
+    expect(text).toMatch(/PlayStation 2/)
+    expect(text).toMatch(/PAL/)
+    expect(text).toMatch(/2003/)
+    expect(text).toMatch(/No price yet/)
+    expect(text).toMatch(/pricing starts with the next weekly check once it is on a shelf/i)
+    expect(text).not.toMatch(/No such game|No prices yet/)
+    first.unmount()
+
+    // A catalog game's page never asks the library.
+    calls.length = 0
+    resetCache()
+    renderAt('/g/jet-force-gemini-n64', <Game />, '/g/:id')
+    await waitFor(() => expect(document.body.textContent).toMatch(/Jet Force Gemini/))
+    expect(calls.some((c) => c.includes('/rest/v1/rpc/'))).toBe(false)
+    vi.unstubAllEnvs()
   })
 
   it('shows specs, trivia and why a title costs what it does', async () => {

@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { messageOf } from '@/lib/account'
 import { useJson, type Loadable } from '@/lib/data'
 import { conditionColor, heat, money, moneyExact, signedMoney } from '@/lib/format'
+import { useKnownGames } from '@/lib/library'
 import { usePriceIndex } from '@/lib/prices'
 import { fetchPublicShelf, type PublicShelfResult } from '@/lib/publicShelf'
 import { shelfValue, type CollectionItem } from '@/lib/shelf'
-import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
+import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile } from '@/lib/types'
 import { Message } from '@/components/States'
 import { TrendPill } from '@/components/TrendPill'
 import { Window } from '@/components/Window'
@@ -33,7 +34,10 @@ export function PublicShelf() {
     }
   }, [slug])
 
-  if (result.status === 'loading' || loading || catalog.status === 'loading') {
+  const ids = useMemo(() => (result.status === 'ready' && result.data.kind === 'shelf' ? result.data.items.map((i) => i.game_id) : []), [result])
+  const known = useKnownGames(ids, catalog)
+
+  if (result.status === 'loading' || loading || known.loading) {
     return (
       <Window title="Loading…">
         <p className="pixel text-[0.6rem]">Reading disk…</p>
@@ -50,7 +54,7 @@ export function PublicShelf() {
     )
   }
 
-  const byId = new Map<string, CatalogGame>(catalog.status === 'ready' ? catalog.data.games.map((g) => [g.id, g]) : [])
+  const byId = known.byId
   const items: CollectionItem[] = result.data.items.map((it, i) => ({
     id: `${slug}-${i}`,
     game_id: it.game_id,
@@ -139,7 +143,9 @@ export function PublicShelf() {
                       {showPaid && (
                         <td className="tabular p-2 text-right text-xs">{l.paid_cents === null ? '—' : moneyExact(l.paid_cents)}</td>
                       )}
-                      <td className="tabular p-2 text-right text-xs font-bold">{money(l.price_cents)}</td>
+                      <td className="tabular p-2 text-right text-xs font-bold">
+                        {game?.library ? <span className="font-normal text-[var(--muted-foreground)]">no price yet</span> : money(l.price_cents)}
+                      </td>
                     </tr>
                   )
                 })}

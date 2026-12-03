@@ -81,11 +81,11 @@ describe('choosing a barcode reader', () => {
     const d = await loadDetector()
     expect(d).not.toBeInstanceOf(PartialNative)
 
-    // Silent Hill 2's black label.
-    const found = await d.detect(upcImage('083717200253'))
+    // A made-up UPC-A with a valid check digit.
+    const found = await d.detect(upcImage('000001000016'))
     // ZXing may name a UPC-A as the EAN-13 it also is; both normalize to the index's 13 digits.
     expect(found).toHaveLength(1)
-    expect(normalizeBarcode(found[0].rawValue, found[0].format)).toBe('0083717200253')
+    expect(normalizeBarcode(found[0].rawValue, found[0].format)).toBe('0000001000016')
     expect(asked.some((u) => u.endsWith('.wasm'))).toBe(true)
     expect(asked.some((u) => /jsdelivr|unpkg/.test(u))).toBe(false)
   }, 20_000)
