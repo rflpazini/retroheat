@@ -53,7 +53,6 @@ games:
   - id: silent-hill-2-ps2
     title: "Silent Hill 2"
     ebay: {query: "Silent Hill 2 PS2"}
-    barcodes: [{code: "000002000107"}]
 `
 
 // dirs is a catalog of one game and an empty data dir.

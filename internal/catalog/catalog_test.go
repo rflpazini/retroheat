@@ -3,6 +3,7 @@ package catalog_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rflpazini/retroheat/internal/catalog"
@@ -154,6 +155,21 @@ func TestLoadRejectsMalformedYAML(t *testing.T) {
 	dir := writeCatalog(t, map[string]string{"ps2.yaml": "platform: ps2\ngames: [ unclosed\n"})
 	if _, err := catalog.Load(dir); err == nil {
 		t.Error("Load accepted malformed YAML")
+	}
+}
+
+// Barcodes live only in the database: an entry cannot be priced by one, so
+// a code cannot creep back into the public catalog that way.
+func TestLoadRefusesAnEntryPricedByABarcode(t *testing.T) {
+	t.Parallel()
+	dir := writeCatalog(t, map[string]string{"ps2.yaml": "platform: ps2\ngames:\n  - id: god-hand-ps2\n    title: \"God Hand\"\n    ebay: {query: \"God Hand PS2\", gtin: \"2000000000015\"}\n"})
+	_, err := catalog.Load(dir)
+	if err == nil {
+		t.Fatal("Load accepted ebay.gtin")
+	}
+	// The refusal ends up in a public CI log: it must not quote the code.
+	if strings.Contains(err.Error(), "2000000000015") {
+		t.Errorf("the refusal quotes the code: %v", err)
 	}
 }
 

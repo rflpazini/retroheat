@@ -23,6 +23,7 @@ const inChunk = 100
 const (
 	gameColumns = "id,title,platform,region,year,in_catalog,updated_at"
 	codeColumns = "code,game_id,region,serial,variant,source,updated_at"
+	missColumns = "code,checked,reason"
 )
 
 // UpsertLibraryGames writes games in batches, each merging on the id. The
@@ -50,6 +51,12 @@ func (s *Supabase) UpsertLibraryCodes(ctx context.Context, rows []library.CodeRo
 	return upsertAll(ctx, s, "library_codes", "code", rows)
 }
 
+// UpsertBarcodeMisses keeps the codes eBay could not place, merging on the
+// code, so a later miss moves the day it was asked.
+func (s *Supabase) UpsertBarcodeMisses(ctx context.Context, rows []library.MissRow) error {
+	return upsertAll(ctx, s, "barcode_misses", "code", rows)
+}
+
 func upsertAll[T any](ctx context.Context, s *Supabase, table, key string, rows []T) error {
 	for start := 0; start < len(rows); start += s.batchSize {
 		end := min(start+s.batchSize, len(rows))
@@ -60,10 +67,38 @@ func upsertAll[T any](ctx context.Context, s *Supabase, table, key string, rows 
 	return nil
 }
 
+// DeleteLibraryCodes removes the codes among codes that one of sources gave,
+// a chunk per request; a code the database has from another source stays.
+// An empty list sends nothing, so the filter is never left open.
+func (s *Supabase) DeleteLibraryCodes(ctx context.Context, codes []string, sources ...string) error {
+	for start := 0; start < len(codes); start += inChunk {
+		chunk := codes[start:min(start+inChunk, len(codes))]
+		q := url.Values{
+			"code":   {"in.(" + strings.Join(chunk, ",") + ")"},
+			"source": {"in.(" + strings.Join(sources, ",") + ")"},
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.baseURL+"/rest/v1/library_codes?"+q.Encode(), nil)
+		if err != nil {
+			return err
+		}
+		s.authorize(req)
+		req.Header.Set("Prefer", "return=minimal")
+		if err := s.do(req, nil); err != nil {
+			return fmt.Errorf("delete library_codes %d-%d of %d: %w", start, start+len(chunk), len(codes), err)
+		}
+	}
+	return nil
+}
+
 // LookupCodes returns the rows of the codes the library knows among codes,
 // in code order. A code it does not know is simply absent.
 func (s *Supabase) LookupCodes(ctx context.Context, codes []string) ([]library.CodeRow, error) {
 	return readIn[library.CodeRow](ctx, s, "library_codes", codeColumns, "code", codes)
+}
+
+// BarcodeMisses returns the misses among codes, in code order.
+func (s *Supabase) BarcodeMisses(ctx context.Context, codes []string) ([]library.MissRow, error) {
+	return readIn[library.MissRow](ctx, s, "barcode_misses", missColumns, "code", codes)
 }
 
 // LibraryGames returns the games among ids, in id order.

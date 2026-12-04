@@ -37,11 +37,11 @@ jobs:
           cache: true
 
       # Codes the library's tables know are settled with no call; the rest
-      # spend at most 20 of the day's calls (10 codes), and what eBay places
-      # is stored in the database. An empty queue ends here without calling
-      # eBay. The job prints counts, never a code: this log is public. A
-      # failure keeps what was learned before it, and the steps below still
-      # publish that.
+      # spend at most 20 of the day's calls (10 codes), and every answer is
+      # stored in the database, the only place barcodes live. An empty queue
+      # ends here without calling eBay. The job prints counts, never a code:
+      # this log is public. A failure keeps what was learned before it, and
+      # the steps below still publish that.
       - name: Look up scanned barcodes
         continue-on-error: true
         env:
@@ -58,12 +58,13 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No new answers."
+            echo "No new game found."
           fi
 
-      # Until data/scanned.json stops carrying eBay's answers, a game eBay
-      # added is a shelf-only catalog entry, so catalog.json and the files
-      # around it are rebuilt from the new answers without pricing anything.
+      # A game eBay found that the catalog lacks is added to data/scanned.json
+      # (its code stays in the database) and is a shelf-only catalog entry,
+      # so catalog.json and the files around it are rebuilt without pricing
+      # anything.
       - name: Rewrite the catalog files
         if: steps.changed.outputs.changed == 'true'
         run: go run ./cmd/collector -catalog-only -data ./data -catalog ./catalog
