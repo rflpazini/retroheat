@@ -1,15 +1,18 @@
-// Command scans looks up the barcodes people scanned that the catalog did not
-// know, and records what each one is in data/scanned.json: a box of a game
-// the catalog has, a game it lacks (added as a shelf-only entry priced by the
-// code), or a code eBay cannot place, with the reason. A box of a game only
-// the library has is that game, under the library's id, and is recorded in
-// the database alone. The collector serves
-// what it finds on its next run, so a box scanned today scans to its game
-// for everyone from then on, without anyone's phone ever calling eBay.
+// Command scans looks up the barcodes people scanned that the library did not
+// know, and keeps what each one is in the library's tables: a box of a game
+// the catalog has, a game only the library has (that game, under the
+// library's id), a game it lacks (added to data/scanned.json as a
+// shelf-only entry priced by its title), or a code eBay cannot place, with
+// the reason, asked again after -retry-days. A box scanned today scans to its
+// game for everyone from then on, without anyone's phone ever calling eBay.
 //
-// The codes come from the scanner's lookup queue in Supabase (read with the
-// service role), from -codes, or from -codes-file, which takes Price check's
-// downloaded list or any file with one code per line.
+// Barcodes live only in the database (SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY, the service role), so the job needs it. Nothing
+// it writes to data/ or prints names a code.
+//
+// The codes come from the scanner's lookup queue in Supabase, from -codes,
+// or from -codes-file, which takes Price check's downloaded list or any file
+// with one code per line.
 package main
 
 import (
@@ -46,7 +49,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		budgetN    = fs.Int("budget", 120, "most Browse calls to spend; each code costs up to 2")
 		retryDays  = fs.Int("retry-days", 30, "days before an unresolved code is asked about again")
 		noQueue    = fs.Bool("no-queue", false, "skip the Supabase queue even when its credentials are set")
-		dryRun     = fs.Bool("dry-run", false, "look the codes up and report, but do not write scanned.json")
+		dryRun     = fs.Bool("dry-run", false, "look the codes up and report, but write nothing")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -74,13 +77,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// The library's tables answer first and keep eBay's answers; the queue
-	// is read from the same database. Both need the service role.
-	var db *mirror.Supabase
-	if url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); url != "" && key != "" {
-		db = mirror.NewSupabase(url, key)
+	// is read from the same database. All of it needs the service role.
+	url, key := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
+	if url == "" || key == "" {
+		fmt.Fprintln(stderr, "scans: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY: the library's tables answer first and keep every answer")
+		return 2
 	}
+	db := mirror.NewSupabase(url, key)
 	var asked []string
-	if db != nil && !*noQueue {
+	if !*noQueue {
 		reqs, err := db.BarcodeRequests(ctx)
 		if err != nil {
 			// The queue is one source; codes passed by hand still go ahead.
@@ -107,23 +112,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	now := time.Now().UTC()
 	today := now.Format(time.DateOnly)
 	merged := scanned.Merge(games, store)
-	todo := queue(asked, merged, store, now, time.Duration(*retryDays)*24*time.Hour)
+	todo := queue(asked)
 	var settled []outcome
-	if db != nil && len(todo) > 0 {
+	if len(todo) > 0 {
+		// Without the library's answers eBay is not asked: it could spend
+		// calls on codes the library knows, or missed lately.
 		hits, err := db.LookupCodes(ctx, todo)
 		if err != nil {
-			// Without the library's answer eBay is not asked: it could spend
-			// calls on codes the library knows.
 			fmt.Fprintln(stderr, "scans: the library was not read:", library.Redact(err.Error()))
 			return 1
 		}
 		settled, todo = fromDatabase(hits, merged, todo)
+		misses, err := db.BarcodeMisses(ctx, todo)
+		if err != nil {
+			fmt.Fprintln(stderr, "scans: the misses were not read:", library.Redact(err.Error()))
+			return 1
+		}
+		todo = due(todo, misses, now, time.Duration(*retryDays)*24*time.Hour)
 	}
 
-	// finish reports the run and keeps what eBay taught: in scanned.json, and
-	// in the library's tables when there is a database. The library's own
-	// answers are already there. eBay's calls are spent either way, so a
-	// failure further on keeps what came before it.
+	// finish reports the run and keeps what eBay taught: a game it found in
+	// scanned.json, without its code, and every answer in the library's
+	// tables. The library's own answers are already there. eBay's calls are
+	// spent either way, so a failure further on keeps what came before it.
+	found := len(store.Games)
 	finish := func(looked []outcome, waiting int) int {
 		for _, line := range summary(append(slices.Clone(settled), looked...), waiting) {
 			fmt.Fprintln(stdout, line)
@@ -131,24 +143,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if *dryRun || len(looked) == 0 {
 			return 0
 		}
-		store.AsOf = today
-		if err := scanned.Write(*dataDir, store); err != nil {
-			fmt.Fprintln(stderr, "scans:", library.Redact(err.Error()))
-			return 1
+		if len(store.Games) > found {
+			store.AsOf = today
+			if err := scanned.Write(*dataDir, store); err != nil {
+				fmt.Fprintln(stderr, "scans:", library.Redact(err.Error()))
+				return 1
+			}
 		}
-		if db == nil {
-			return 0
-		}
-		gameRows, codeRows := toDatabase(looked, scanned.Merge(games, store), store, now.Format(time.RFC3339))
-		if len(codeRows) == 0 {
-			return 0
-		}
+		gameRows, codeRows, missRows := toDatabase(looked, scanned.Merge(games, store), now.Format(time.RFC3339), today)
 		if err := db.UpsertLibraryGames(ctx, gameRows); err != nil {
 			fmt.Fprintln(stderr, "scans: games not stored:", library.Redact(err.Error()))
 			return 1
 		}
 		if err := db.UpsertLibraryCodes(ctx, codeRows); err != nil {
 			fmt.Fprintln(stderr, "scans: codes not stored:", library.Redact(err.Error()))
+			return 1
+		}
+		if err := db.UpsertBarcodeMisses(ctx, missRows); err != nil {
+			fmt.Fprintln(stderr, "scans: misses not stored:", library.Redact(err.Error()))
 			return 1
 		}
 		return 0
@@ -176,11 +188,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	client := ebay.New(id, secret, opts...)
 
-	var held libraryGames
-	if db != nil {
-		held = db.LibraryGamesOn
-	}
-	looked, waiting, lookErr := lookup(ctx, client, held, &store, games, todo, *budgetN, today)
+	looked, waiting, lookErr := lookup(ctx, client, db.LibraryGamesOn, &store, games, todo, *budgetN)
 	if code := finish(looked, waiting); code != 0 {
 		return code
 	}

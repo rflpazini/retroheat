@@ -1,10 +1,5 @@
 package catalog
 
-import (
-	"fmt"
-	"slices"
-)
-
 // Barcode is one code printed on a box of the game, so a phone can find the
 // entry by scanning it. A game can carry several: the first print and its
 // reprints have codes of their own. Variant names the edition the code was
@@ -51,30 +46,4 @@ func checkDigitOK(code string) bool {
 		sum += d
 	}
 	return (10-sum%10)%10 == int(code[len(code)-1]-'0')
-}
-
-// validateBarcodes checks one entry's codes and records them in owner, so a
-// code claimed by two entries is caught: a scan has to land on one game.
-func validateBarcodes(g Game, owner map[string]string) []error {
-	var errs []error
-	for _, b := range g.Barcodes {
-		code, ok := NormalizeGTIN(b.Code)
-		if !ok {
-			errs = append(errs, fmt.Errorf("%s: barcode %q is not a 12- or 13-digit code with a valid check digit", g.ID, b.Code))
-			continue
-		}
-		if b.Variant != "" && !slices.Contains(variants, b.Variant) {
-			errs = append(errs, fmt.Errorf("%s: barcode %s has unknown variant %q", g.ID, b.Code, b.Variant))
-		}
-		if prev, taken := owner[code]; taken {
-			if prev == g.ID {
-				errs = append(errs, fmt.Errorf("%s: barcode %s listed twice", g.ID, b.Code))
-			} else {
-				errs = append(errs, fmt.Errorf("%s: barcode %s already belongs to %s", g.ID, b.Code, prev))
-			}
-			continue
-		}
-		owner[code] = g.ID
-	}
-	return errs
 }

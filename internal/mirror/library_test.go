@@ -63,7 +63,7 @@ func (f *fakeLibrary) handler(t *testing.T) http.Handler {
 		}
 		if status := f.fail[table]; status != 0 {
 			w.WriteHeader(status)
-			fmt.Fprint(w, `{"message":"duplicate key value violates unique constraint","details":"Key (code)=(0000002000091) already exists."}`)
+			fmt.Fprint(w, `{"message":"duplicate key value violates unique constraint","details":"Key (code)=(2000000000002) already exists."}`)
 			return
 		}
 		if f.tables[table] == nil {
@@ -462,6 +462,78 @@ func TestLibraryReadsByCodeByGameAndBySource(t *testing.T) {
 	none, err := s.LookupCodes(ctx, nil)
 	if err != nil || len(none) != 0 {
 		t.Errorf("looking up nothing = %v, %v", none, err)
+	}
+}
+
+// A code eBay could not place is kept with the day it was asked, so the
+// scan job waits before asking again; codes never asked are simply absent.
+func TestBarcodeMissesAreKeptByCode(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	misses := []library.MissRow{
+		{Code: "2000000000015", Checked: "2026-12-01", Reason: ptr("no product")},
+		{Code: "2000000000022", Checked: "2026-12-02"},
+		{Code: "2000000000039", Checked: "2026-12-03", Reason: ptr("platform not tracked: snes")},
+	}
+	if err := s.UpsertBarcodeMisses(ctx, misses); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.posts["barcode_misses"], []int{2, 1}) {
+		t.Errorf("batches = %v", f.posts["barcode_misses"])
+	}
+	if row := f.tables["barcode_misses"]["2000000000022"]; row["reason"] != nil || row["checked"] != "2026-12-02" {
+		t.Errorf("a miss without a reason = %v", row)
+	}
+	got, err := s.BarcodeMisses(ctx, []string{"2000000000039", "2000000000046", "2000000000015"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Code != "2000000000015" || *got[0].Reason != "no product" || got[1].Checked != "2026-12-03" {
+		t.Errorf("BarcodeMisses = %+v", got)
+	}
+	f.fail["barcode_misses"] = http.StatusBadRequest
+	if err := s.UpsertBarcodeMisses(ctx, misses); err == nil {
+		t.Error("UpsertBarcodeMisses hid a failure")
+	}
+	if _, err := s.BarcodeMisses(ctx, []string{"2000000000015"}); err == nil {
+		t.Error("BarcodeMisses hid a failure")
+	}
+}
+
+// A delete takes only the named codes the given sources gave: a code the
+// database has from elsewhere stays. Nothing to delete sends nothing, so a
+// filter can never be left empty.
+func TestLibraryDeletesOnlyTheNamedCodesOfTheGivenSources(t *testing.T) {
+	t.Parallel()
+	f, s := newFakeLibrary(t)
+	ctx := context.Background()
+	if err := s.UpsertLibraryCodes(ctx, someCodes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteLibraryCodes(ctx, []string{"2000000000001", "2000000000002"}, library.SourceCatalog, library.SourceReport); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.tables["library_codes"]["2000000000002"]; ok {
+		t.Error("the catalog's code was not deleted")
+	}
+	if _, ok := f.tables["library_codes"]["2000000000001"]; !ok {
+		t.Error("Redump's code was deleted")
+	}
+	before := len(f.requests)
+	if err := s.DeleteLibraryCodes(ctx, nil, library.SourceCatalog); err != nil || len(f.requests) != before {
+		t.Errorf("deleting nothing sent %d requests: %v", len(f.requests)-before, err)
+	}
+	codes := make([]string, 150)
+	for i := range codes {
+		codes[i] = fmt.Sprintf("2%012d", i)
+	}
+	if err := s.DeleteLibraryCodes(ctx, codes, library.SourceCatalog); err != nil || len(f.requests) != before+2 {
+		t.Errorf("150 codes took %d requests, want 2: %v", len(f.requests)-before, err)
+	}
+	f.fail["library_codes"] = http.StatusBadRequest
+	if err := s.DeleteLibraryCodes(ctx, codes, library.SourceCatalog); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Errorf("a refused delete = %v", err)
 	}
 }
 

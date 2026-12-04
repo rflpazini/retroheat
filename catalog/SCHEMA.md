@@ -17,9 +17,6 @@ games:
     ebay:
       query: "Silent Hill 2 (ps2, \"playstation 2\")"
       negative: ["greatest hits", "hd collection", "silent hill 3"]
-    barcodes:                # optional, usually filled by cmd/barcodes
-      - {code: "083717200253"}
-      - {code: "083717200505", variant: greatest-hits}
 ```
 
 ## Fields
@@ -34,12 +31,12 @@ games:
 | `ebay.query` | yes | Search terms; **must name the platform** (see below for the Game Boy line) |
 | `ebay.negative` | no | Terms that disqualify a listing |
 | `ebay.require` | no | Words every listing must contain (see below) |
-| `barcodes` | no | Codes printed on the game's boxes, so the site's scanner finds the entry; see below |
-| `ebay.gtin` | no | A barcode to price the entry by: the listings attached to the eBay product carrying it, with `ebay.query` as the wider search |
 | `shelf_only` | no | `true` for a game kept so shelves can hold it: priced weekly, never on a trending board; see below |
 
 Parsing is strict: an unknown key fails CI rather than being ignored, so a typo
-in a pull request is caught immediately.
+in a pull request is caught immediately. That includes `barcodes` and
+`ebay.gtin`: barcodes live only in the database, never in this directory (see
+Barcodes below).
 
 ### Naming the platform in a query
 
@@ -200,44 +197,48 @@ Choice. Give each its own `id`, set `variant`, and exclude the other in
 
 ## Barcodes
 
-`barcodes` lists the codes printed on the back of the game's boxes, so a phone
-pointed at a box lands on this entry. Write each code as the box prints it:
-twelve digits for a US UPC, thirteen for a European EAN or a Japanese JAN.
-A code without a `variant` was printed on the entry's own edition. A reprint's
-code names its reprint (`greatest-hits`, `players-choice`, `platinum`), so a
-Greatest Hits box scans to the base game and the copy remembers which print it
-is. Barcodes never affect prices.
+The codes printed on the back of the game's boxes, which let a phone pointed
+at a box land on its entry, are not in this directory. **They live only in
+the database** (Supabase, `library_codes`, readable by the service role
+alone): no file in this repository or on the site lists them, a catalog file
+with a `barcodes` list fails CI, and the tools that handle them never print
+one. Each code is kept in its 13-digit form with the entry it names, the
+edition printed on that box when it is a reprint (`greatest-hits`,
+`players-choice`, `platinum`), so a Greatest Hits box scans to the base game
+and the copy remembers which print it is, and who said so. Barcodes never
+affect prices: nothing is priced by a code.
 
-CI checks every code's check digit and that no code belongs to two entries: a
-scan has to land on exactly one game. A variant tracked as its own entry gets
-its own codes.
-
-You rarely type them. `go run ./cmd/barcodes` fills them from eBay's catalog:
-for each entry it runs the entry's own search, counts the eBay products the
+`go run ./cmd/barcodes` finds the catalog's codes in eBay's catalog and
+stores them there, as the catalog's (`SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY` set to the service role): for each entry with no
+code yet it runs the entry's own search, counts the eBay products the
 listings the classifier keeps are attached to, and reads the codes off each
 product that at least three listings agree on. Reprints an entry keeps out of
 its prices get a search of their own. Only codes printed for the entry's
 region are kept: eBay's product for a US game sometimes carries only the
 European box's code, and some old products carry a filler code (one half
-printed twice) that is on no box. The searches use the collector's daily
-quota, so by default a run leaves a catalog's worth of calls for every
-scheduled collector run that has not finished since the quota last reset.
-GitHub starts those runs hours late, so the tool asks the repository's
-Actions history which have run rather than trusting the clock, and counts
-both as still to come when it cannot read it. It resumes from
-`.cache/barcodes.json` the next day. `-platforms`, `-only`, `-limit` and
-`-dry-run` narrow a run; `-v` prints what each entry got and what was turned
-down.
+printed twice) that is on no box. A code belongs to one entry: one two
+entries both find is left out and reported. The searches use the
+collector's daily quota, so by default a run leaves a catalog's worth of
+calls for every scheduled collector run that has not finished since the
+quota last reset. GitHub starts those runs hours late, so the tool asks the
+repository's Actions history which have run rather than trusting the clock,
+and counts both as still to come when it cannot read it. It resumes from
+`.cache/barcodes.json` (a local file, never committed) the next day.
+`-platforms`, `-only`, `-limit` and `-dry-run` narrow a run; `-v` prints
+what each entry got and what was turned down, with every code hidden.
 
-A harvest only ever adds codes, `-force` included. When the rules improve,
-`go run ./cmd/barcodes -rejudge` re-checks every code against the products the
-cache remembers, with no API calls, and drops the ones that no longer hold.
+A harvest only ever adds codes, `-force` included, and a code an entry had
+keeps the box details stored with it. When the rules improve,
+`go run ./cmd/barcodes -rejudge` re-checks every stored code against the
+products the cache remembers, with no API calls, and removes the ones that no
+longer hold.
 
 Codes people pair by hand in the scanner (a box eBay did not know) wait in
-Supabase until `go run ./cmd/barcodes -reports` reviews them. A pairing joins
-the catalog when eBay's listings for that code are this game, or, for a code
-eBay US has never listed, when two different people agree. Everything else is
-printed for a person to look at.
+Supabase until `go run ./cmd/barcodes -reports` reviews them. A pairing is
+stored, as a report's, when eBay's listings for that code are this game, or,
+for a code eBay US has never listed, when two different people agree.
+Everything else is printed for a person to look at.
 
 ## Shelf-only games
 
@@ -266,12 +267,15 @@ boards on the next run.
 
 ## Games found by scanning
 
-Codes people scan that the catalog does not know are looked up by
-`cmd/scans` and recorded in `data/scanned.json`, not here: the scheduled job
-writes and commits that file, and this directory stays the part a person
-reviews. A code that is a box of a curated game is listed as that game's
-barcode; a game the catalog lacks is added as a shelf-only entry with
-`ebay.gtin` set to its code. The curated catalog always wins: a game or code
+Codes people scan that nothing knows yet are looked up by `cmd/scans`, and
+every answer is kept in the database: a box of a curated game becomes that
+entry's code, a game the catalog lacks gets a code of its own (both as a
+scan's), and a code eBay cannot place is remembered as a miss and asked
+about again after 30 days. The games eBay found that the catalog lacks are
+also written to `data/scanned.json`, without their codes, and join the
+catalog the site serves as shelf-only entries priced weekly by their title
+and console. The scheduled job writes and commits that file; this directory
+stays the part a person reviews. The curated catalog always wins: a game
 added here by hand replaces the scanned one on the next run, so promoting a
 scanned game is a matter of writing its entry in the platform file.
 
@@ -302,13 +306,15 @@ SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… go run ./cmd/library -push      #
 ```
 
 It reads the crawled release records (one JSONL file per source and
-platform, kept outside the repository), this catalog and the scan job's
-finds, and with `-push` writes every game to `library_games` and every code
-to `library_codes`, each code with the game it names, the region and serial
-printed on that box, and who said so: `catalog` (this catalog's barcodes),
-`scan` (a box eBay placed), `report` (a person's pairing, checked), or the
-source it came from. A code the database already has from the catalog, a
-scan or a report is never taken by the library.
+platform, kept outside the repository), this catalog, the scan job's games
+and, from the database, the codes it already holds for them, and with `-push`
+writes every game to `library_games` and every code the sources print to
+`library_codes`, each with the game it names, the region and serial printed
+on that box, and the source it came from. A code is labelled by who said so:
+`catalog` (stored by `cmd/barcodes`), `scan` (a box eBay placed), `report` (a
+person's pairing, checked), or its source. The first three are the
+database's own: they match the records to this catalog's entries and are
+never pushed or taken by the library.
 
 How records become games:
 
@@ -335,8 +341,10 @@ How records become games:
 The run prints, per platform, the games, releases and codes, the games with
 at least one code, the games matched to this catalog and the codes dropped.
 `-compare` is the accuracy check: it rebuilds the library without the codes
-the catalog knows, so a code reaches an entry only through its title, and
-counts how many land on the same game.
+the database holds for the catalog, so a code reaches an entry only through
+its title, and counts how many land on the same game. Both `-compare` and
+`-push` need the database; without it the library is matched by titles
+alone.
 
 ### Sources and credit
 

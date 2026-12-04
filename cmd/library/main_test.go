@@ -15,28 +15,21 @@ import (
 	"testing"
 )
 
-// The codes here are made up, in a block no maker is given. Silent Hill 2's
-// is in the 20… range shops number their own goods with: the library refuses
-// such a code from a source, but the curated catalog's own codes stand.
+// The codes here are made up, in a block no maker is given. The catalog
+// lists none: its codes are the database's (ownedCodes).
 const catalogYAML = `platform: ps2
 games:
   - id: spider-man-web-of-shadows-ps2
     title: "Spider-Man: Web of Shadows"
     info: {year: 2008}
     ebay: {query: "Spider-Man Web of Shadows PS2"}
-    barcodes:
-      - {code: "2000000000022"}
   - id: silent-hill-2-ps2
     title: "Silent Hill 2"
     variant: black-label
     ebay: {query: "Silent Hill 2 PS2"}
-    barcodes:
-      - {code: "0000001000030"}
   - id: silent-hill-3-ps2
     title: "Silent Hill 3"
     ebay: {query: "Silent Hill 3 PS2"}
-    barcodes:
-      - {code: "0000001000047"}
 `
 
 // Shaped like the contract's example and the source samples.
@@ -51,8 +44,8 @@ const vgcollectPS2 = `{"source":"vgcollect","source_id":"26393","platform":"ps2"
 {"source":"vgcollect","source_id":"9","platform":"ps2","region":"NTSC-J","title":"Okage","codes":["0000001000061","0000000000000"],"kind":"game"}
 `
 
-// The scan job matched one box to Silent Hill 3.
-const scannedJSON = `{"schema":1,"as_of":"2026-12-02","games":[],"codes":{"0000001000078":{"status":"matched","game_id":"silent-hill-3-ps2","checked":"2026-12-02"}}}`
+// The scan job's store names games only; what it matched is the database's.
+const scannedJSON = `{"schema":2,"as_of":"2026-12-02","games":[]}`
 
 func setup(t *testing.T) (catalogDir, recordsDir, dataDir string) {
 	t.Helper()
@@ -91,6 +84,8 @@ func noDatabase(t *testing.T) {
 	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
 }
 
+// Without the database the library is built from the records and the
+// catalog's titles alone, and says so; nothing is written.
 func TestRunBuildsTheLibraryAndReportsCountsOnly(t *testing.T) {
 	noDatabase(t)
 	catalogDir, recordsDir, dataDir := setup(t)
@@ -102,13 +97,11 @@ func TestRunBuildsTheLibraryAndReportsCountsOnly(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"platform  games  releases  codes  with code  matched  conflicts",
-		"ps2           5         5      5          5        3          1",
 		"skipped 1 records that are not a game or cannot be placed; 0 unreadable lines",
 		"1 codes dropped because two games claimed them",
 		"1 codes dropped as not a retail code",
-		// 3 catalog games and 2 of the library's; the catalog's 3 codes, the
-		// scan's 1 and the library's 3.
-		"would push 5 games (3 in the catalog) and 7 codes: catalog 3, scan 1, redump 2, vgcollect 1",
+		// 3 catalog games and 2 of the library's, and the library's codes.
+		"would push 5 games (3 in the catalog) and 4 codes: redump 3, vgcollect 1",
 		"dry run: nothing written (-push writes to the database)",
 	} {
 		if !strings.Contains(out, want) {
@@ -120,23 +113,39 @@ func TestRunBuildsTheLibraryAndReportsCountsOnly(t *testing.T) {
 
 // The accuracy check: the library is rebuilt without the catalog's own
 // codes, so a code can reach a catalog game only through its title, and each
-// of those codes is compared with where the library puts it.
+// of the codes the database knows for the catalog is compared with where the
+// library puts it.
 func TestRunCompareChecksTheLibraryAgainstTheCatalogsCodes(t *testing.T) {
-	noDatabase(t)
+	db := &fakeDB{owned: ownedCodes}
+	db.serve(t)
 	catalogDir, recordsDir, dataDir := setup(t)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-compare"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	for _, want := range []string{
-		"compare: 4 codes the catalog knows; the library has 2 (50.0%)",
-		"same game 1, another game 0, a game the catalog does not track 0, dropped as a conflict 1",
+		"compare: 4 codes the catalog knows; the library has 3 (75.0%)",
+		"same game 1, another game 0, a game the catalog does not track 1, dropped as a conflict 1",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("compare lacks %q:\n%s", want, stdout.String())
 		}
 	}
 	noCodes(t, stdout.String(), stderr.String())
+}
+
+// The catalog's codes are the database's, so there is nothing to compare
+// without it.
+func TestRunCompareNeedsTheDatabase(t *testing.T) {
+	noDatabase(t)
+	catalogDir, recordsDir, dataDir := setup(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-records", recordsDir, "-catalog", catalogDir, "-data", dataDir, "-compare"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, want 2: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "-compare need SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY") {
+		t.Errorf("stderr = %s", stderr.String())
+	}
 }
 
 // fakeDB is the library's tables behind PostgREST, as far as a push uses
@@ -291,8 +300,15 @@ func answer(first bool, rows string) string {
 	return rows
 }
 
-// The database already gives Okage's box to another game by a scan.
-const ownedCodes = `[{"code":"0000001000061","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-01T00:00:00Z"}]`
+// The database holds the catalog's codes, and gives Okage's box to another
+// game by a scan. Spider-Man's is in the 20… range shops number their own
+// goods with: the library refuses such a code from a source, but the
+// database's own codes stand.
+const ownedCodes = `[
+{"code":"2000000000022","game_id":"spider-man-web-of-shadows-ps2","region":null,"serial":null,"variant":null,"source":"catalog","updated_at":"2026-12-01T00:00:00Z"},
+{"code":"0000001000030","game_id":"silent-hill-2-ps2","region":null,"serial":null,"variant":"black-label","source":"catalog","updated_at":"2026-12-01T00:00:00Z"},
+{"code":"0000001000047","game_id":"silent-hill-3-ps2","region":null,"serial":null,"variant":null,"source":"report","updated_at":"2026-12-01T00:00:00Z"},
+{"code":"0000001000061","game_id":"okage-shadow-king-ps2","region":null,"serial":null,"variant":null,"source":"scan","updated_at":"2026-12-01T00:00:00Z"}]`
 
 func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 	db := &fakeDB{owned: ownedCodes}
@@ -315,16 +331,15 @@ func TestRunPushWritesGamesThenCodesAndNeverTakesAnOwnedCode(t *testing.T) {
 	if c := codes["0000001000016"]; c == nil || c["game_id"] != "spider-man-web-of-shadows-ps2" || c["source"] != "redump" || c["serial"] != "SLUS-21822" || c["region"] != "NTSC-U" {
 		t.Errorf("the Redump disc = %v", c)
 	}
-	if c := codes["2000000000022"]; c == nil || c["source"] != "catalog" {
-		t.Errorf("the catalog's code = %v", c)
-	}
-	if c := codes["0000001000078"]; c == nil || c["source"] != "scan" || c["game_id"] != "silent-hill-3-ps2" {
-		t.Errorf("the scan's code = %v", c)
+	for code, c := range codes {
+		if c["source"] == "catalog" || c["source"] == "scan" || c["source"] == "report" {
+			t.Errorf("%s pushed as the %s's: the database owns those", code, c["source"])
+		}
 	}
 	if _, taken := codes["0000001000061"]; taken {
 		t.Error("the push took a code the database gives another game")
 	}
-	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 6 codes") || !strings.Contains(stdout.String(), "1 left to the database's own") {
+	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 2 codes: redump 2") || !strings.Contains(stdout.String(), "3 left to the database's own") {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 	noCodes(t, stdout.String(), stderr.String())
@@ -346,7 +361,7 @@ func TestRunPushLeavesACodeAScanTookMeanwhile(t *testing.T) {
 			t.Errorf("the push overwrote the scan's code with %v", c)
 		}
 	}
-	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 5 codes") || !strings.Contains(stdout.String(), "2 left to the database's own") {
+	if !strings.Contains(stdout.String(), "pushed 5 games (3 in the catalog) and 1 codes: redump 1") || !strings.Contains(stdout.String(), "4 left to the database's own") {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 }
@@ -500,7 +515,7 @@ func TestRunPushDryRunReadsButWritesNothing(t *testing.T) {
 	if len(db.writes) != 0 {
 		t.Errorf("a dry run wrote %v", db.writes)
 	}
-	if !strings.Contains(stdout.String(), "would push 5 games (3 in the catalog) and 6 codes") {
+	if !strings.Contains(stdout.String(), "would push 5 games (3 in the catalog) and 2 codes") {
 		t.Errorf("stdout = %s", stdout.String())
 	}
 }

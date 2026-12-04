@@ -17,10 +17,10 @@ the last one over without a call; that carried price is on schedule and is
 not marked stale.
 
 Games found by scanning a box the catalog did not know (`data/scanned.json`,
-written by `cmd/scans`) join as shelf-only entries priced by the barcode on
-that box: the listings attached to eBay's product for that code, which is a
-tighter match than any keyword search, with the product's name and platform
-as the wider search when the code alone finds too few listings.
+written by `cmd/scans`) join as shelf-only entries priced by their title and
+console, the search `cmd/scans` builds from eBay's product name. Nothing is
+priced by a barcode: the search a run makes is archived with its listings and
+published, and barcodes live only in the database.
 
 A third set of games is known but not tracked: the game library (built by
 `cmd/library` from Redump, VGCollect, the Media Arts Database and the No-Intro
@@ -59,9 +59,10 @@ calls the rest of the run does not need: a thin game early in the catalog
 never costs a later game its first search.
 
 The barcodes the site's scanner reads come from the same API, through a
-separate tool (`cmd/barcodes`) that is run by hand and spends only what the
-collector leaves of the day's calls. They identify a box and nothing more:
-no price is ever computed from them, and the collector never asks for them.
+separate tool (`cmd/barcodes`) that is run by hand, spends only what the
+collector leaves of the day's calls, and stores them in the database, the
+only place they live. They identify a box and nothing more: no price is ever
+computed from them, and the collector never asks for them.
 
 ## 3. Sorting listings by condition
 
