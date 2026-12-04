@@ -1,8 +1,9 @@
 # Catalog format
 
 Each platform has one file: `ps2.yaml`, `ps3.yaml`, `gamecube.yaml`,
-`psp.yaml`, `vita.yaml`, `n64.yaml`, `dreamcast.yaml`, `gb.yaml`, `gbc.yaml`,
-`gba.yaml`.
+`psp.yaml`, `vita.yaml`, `snes.yaml`, `n64.yaml`, `dreamcast.yaml`, `gb.yaml`,
+`gbc.yaml`, `gba.yaml`. The Super Nintendo and the Super Famicom are one
+platform, `snes`.
 Keeping them separate keeps pull request diffs small.
 
 ```yaml
@@ -79,6 +80,18 @@ changed by under 2% either way and keep the plain form; new entries for them
 may use `(gamecube, "game cube")`, `(psp, "playstation portable")` and
 `(vita, psvita)`, which one Vita entry needed for a seller who wrote "PSVITA".
 Dreamcast sellers write the name one way.
+
+Super Nintendo entries end in `(snes, "super nintendo")`, the short and the
+long name, the way the N64 group is built. Unlike the groups above it has not
+been measured against a plain query yet: the first entries were written
+without eBay credentials, so audit them before trusting a thin price. Super
+Famicom listings ("super famicom", "sfc") are Japanese cartridges, so a North
+American or PAL entry drops them even when the seller never writes "Japan";
+leave them out of the group. The SNES Classic Edition and the reproduction
+carts sold under every famous title belong in `negative` (`"snes classic"`,
+`"classic edition"`, `"repro"`, `"reproduction"`), and so does the NES name,
+but only inside a phrase: `"nes"` alone would also exclude every listing that
+says "Super NES".
 
 Keep the words before the group few and spelled the way every seller spells
 them. "Beyond Good and Evil GameCube" with an exclusion misses every listing
@@ -261,6 +274,78 @@ barcode; a game the catalog lacks is added as a shelf-only entry with
 `ebay.gtin` set to its code. The curated catalog always wins: a game or code
 added here by hand replaces the scanned one on the next run, so promoting a
 scanned game is a matter of writing its entry in the platform file.
+
+## The game library
+
+The catalog is curated; the scanner should still recognise a box of any game.
+The game library names every retail release the public sources know, in every
+region, with the barcodes printed on each box. It identifies games and prices
+none. A library game is priced only once someone keeps or saves it on a
+shelf: it then joins the catalog the site serves as a shelf-only entry,
+priced weekly by its title and console. A catalog entry is still the only way
+onto the boards.
+
+**Barcodes live only in the database.** The library is kept in Supabase
+(`supabase/migrations/0009_library.sql`), in tables nobody but the service
+role can read. No file in this repository or on the site lists its codes,
+and the tools that handle them print counts, never a code. The scanner asks
+for one code at a time, signed in (`lookup_barcode`, at most 3000 a day per
+person); pairing a box by hand searches games by title (`search_games`), and
+a shelf names a library game by its id (`games_by_ids`). Neither returns a
+code.
+
+It is built, never edited by hand:
+
+```bash
+go run ./cmd/library -records ~/.iclaude/retroheat-library/records          # build and report
+SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… go run ./cmd/library -push      # store it
+```
+
+It reads the crawled release records (one JSONL file per source and
+platform, kept outside the repository), this catalog and the scan job's
+finds, and with `-push` writes every game to `library_games` and every code
+to `library_codes`, each code with the game it names, the region and serial
+printed on that box, and who said so: `catalog` (this catalog's barcodes),
+`scan` (a box eBay placed), `report` (a person's pairing, checked), or the
+source it came from. A code the database already has from the catalog, a
+scan or a report is never taken by the library.
+
+How records become games:
+
+- A game is one title on one platform. Records whose titles agree once case,
+  accents, punctuation, a leading "The" and an edition or reprint label
+  ("- Greatest Hits", "- Collector's Edition", "- Konami the Best") are set
+  aside are one game, every region together. Its region is the first of
+  NTSC-U, PAL and NTSC-J it has a release in, or none for a game released
+  only elsewhere (Korea, Brazil).
+- A game this catalog tracks takes the entry's id, found by a barcode the
+  two share, then by title. Only a base entry matches by title: a black-label
+  entry counts as one, a Greatest Hits, Player's Choice or Platinum entry
+  never does. Any other game gets an id by the same rule as an entry. Shelves
+  hold these ids, so a library game is never deleted.
+- Records of one box (a shared code, or the same serial in the same region)
+  are one release. The discs of a multi-disc game share a code and become one
+  release, named by the first disc's serial.
+- Every code belongs to one game. A code this catalog lists stays with its
+  entry, and a code two library games claim is dropped from both: a scan
+  naming the wrong game is worse than one naming none.
+- Demos, betas, prototypes, kiosk discs, bundles and applications are left
+  out. A platform the catalog does not have yet waits until it does.
+
+The run prints, per platform, the games, releases and codes, the games with
+at least one code, the games matched to this catalog and the codes dropped.
+`-compare` is the accuracy check: it rebuilds the library without the codes
+the catalog knows, so a code reaches an entry only through its title, and
+counts how many land on the same game.
+
+### Sources and credit
+
+| Source | Gives | Terms |
+| --- | --- | --- |
+| [Redump](http://redump.org/) disc pages | Titles, serials and barcodes of PS2, PS3 and GameCube discs | No reuse terms published |
+| [VGCollect](https://vgcollect.com/) item pages | Barcodes and item numbers, every platform | No terms page published |
+| [Media Arts Database](https://mediaarts-db.artmuseums.go.jp/) ([dataset](https://github.com/mediaarts-db/dataset)), Agency for Cultural Affairs, Japan | JAN codes and product ids of Japanese releases | Free secondary use, credited, with edits noted |
+| No-Intro and Redump DATs | Titles and regions, no codes | Title lists |
 
 ## Annotations
 

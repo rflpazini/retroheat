@@ -23,6 +23,8 @@ const shelf = [
   game('Shantae', 'gbc'),
   game('Metroid Fusion', 'gba'),
   game('Folklore', 'ps3'),
+  game('Super Metroid', 'snes'),
+  game('Kirby Super Star', 'snes'),
 ]
 
 const titles = (q: string) => rank(q, shelf).map((h) => h.item.title)
@@ -72,6 +74,27 @@ describe('rank', () => {
     expect(parse('shantae gbc')).toEqual({ words: ['shantae'], platform: 'gbc' })
     expect(parse('shantae gameboycolor')).toEqual({ words: ['shantae'], platform: 'gbc' })
     expect(parse('fusion gameboyadvance')).toEqual({ words: ['fusion'], platform: 'gba' })
+  })
+
+  it('knows the Super Nintendo by every name, the Super Famicom included', () => {
+    expect(titles('metroid snes')).toEqual(['Super Metroid'])
+    expect(parse('kirby sfc')).toEqual({ words: ['kirby'], platform: 'snes' })
+    expect(parse('kirby supernintendo')).toEqual({ words: ['kirby'], platform: 'snes' })
+    // Typed as two words, the console's name is still one platform, and
+    // "super" stays a title word when it is not followed by the rest.
+    expect(parse('metroid super nintendo')).toEqual({ words: ['metroid'], platform: 'snes' })
+    expect(parse('super metroid super nes')).toEqual({ words: ['super', 'metroid'], platform: 'snes' })
+    expect(parse('kirby super famicom')).toEqual({ words: ['kirby'], platform: 'snes' })
+    expect(titles('kirby super star super nintendo')).toEqual(['Kirby Super Star'])
+    expect(titles('super nintendo').sort()).toEqual(['Kirby Super Star', 'Super Metroid'])
+    // The NES alone is another console.
+    expect(parse('metroid nes')).toEqual({ words: ['metroid', 'nes'], platform: null })
+  })
+
+  it('reads the other consoles typed as several words the same way', () => {
+    expect(parse('metroid game boy advance')).toEqual({ words: ['metroid'], platform: 'gba' })
+    expect(parse('folklore playstation 3')).toEqual({ words: ['folklore'], platform: 'ps3' })
+    expect(parse('snap nintendo 64')).toEqual({ words: ['snap'], platform: 'n64' })
   })
 
   it('keeps the two PlayStation home consoles apart', () => {

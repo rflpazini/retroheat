@@ -21,12 +21,16 @@ func TestParseProductReadsAGameFromAnEBayProduct(t *testing.T) {
 		variant  catalog.Variant
 		year     int
 	}{
-		{"Silent Hill 2 (PlayStation 2, 2001)", []string{"0083717200253"}, "0083717200253", "Silent Hill 2", catalog.PS2, catalog.VariantNone, 2001},
-		{"Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", []string{"083717200505"}, "0083717200505", "Silent Hill 2", catalog.PS2, catalog.VariantGreatestHits, 2002},
-		{"Uncharted 2: Among Thieves - Greatest Hits (Sony PlayStation 3, 2009)", []string{"711719826613"}, "0711719826613", "Uncharted 2: Among Thieves", catalog.PS3, catalog.VariantGreatestHits, 2009},
-		{"F-Zero GX (Nintendo GameCube, 2003)", []string{"4902370506686"}, "4902370506686", "F-Zero GX", catalog.GameCube, catalog.VariantNone, 2003},
-		{"Pokemon Emerald (Nintendo Game Boy Advance, 2005)", []string{"0045496736705"}, "0045496736705", "Pokemon Emerald", catalog.GBA, catalog.VariantNone, 2005},
-		{"Super Mario 64 (Nintendo 64)", []string{"00045496870058"}, "0045496870058", "Super Mario 64", catalog.N64, catalog.VariantNone, 0},
+		{"Silent Hill 2 (PlayStation 2, 2001)", []string{"0000002000107"}, "0000002000107", "Silent Hill 2", catalog.PS2, catalog.VariantNone, 2001},
+		{"Silent Hill 2 [Greatest Hits] (PlayStation 2, 2002)", []string{"000002000114"}, "0000002000114", "Silent Hill 2", catalog.PS2, catalog.VariantGreatestHits, 2002},
+		{"Uncharted 2: Among Thieves - Greatest Hits (Sony PlayStation 3, 2009)", []string{"000002000152"}, "0000002000152", "Uncharted 2: Among Thieves", catalog.PS3, catalog.VariantGreatestHits, 2009},
+		{"F-Zero GX (Nintendo GameCube, 2003)", []string{"4900000000030"}, "4900000000030", "F-Zero GX", catalog.GameCube, catalog.VariantNone, 2003},
+		{"Pokemon Emerald (Nintendo Game Boy Advance, 2005)", []string{"0000002000060"}, "0000002000060", "Pokemon Emerald", catalog.GBA, catalog.VariantNone, 2005},
+		{"Super Mario 64 (Nintendo 64)", []string{"00000002000084"}, "0000002000084", "Super Mario 64", catalog.N64, catalog.VariantNone, 0},
+		// Synthetic codes: only the platform reading is under test.
+		{"Super Metroid (Super Nintendo, 1994)", []string{"000000000017"}, "0000000000017", "Super Metroid", catalog.SNES, catalog.VariantNone, 1994},
+		{"Super Mario Kart (Super Nintendo Entertainment System, 1992)", []string{"000000000024"}, "0000000000024", "Super Mario Kart", catalog.SNES, catalog.VariantNone, 1992},
+		{"Super Mario World SNES (Super Nintendo, 1991)", []string{"000000000031"}, "0000000000031", "Super Mario World", catalog.SNES, catalog.VariantNone, 1991},
 	}
 	for _, c := range cases {
 		got, why := ebay.ParseProduct(ebay.Product{Title: c.title, GTINs: c.gtins}, c.code)
@@ -47,10 +51,10 @@ func TestParseProductSaysWhyItCannotPlaceACode(t *testing.T) {
 		code string
 		want string
 	}{
-		{ebay.Product{Title: "Super Metroid (Super Nintendo, 1994)", GTINs: []string{"045496830236"}}, "0045496830236", "platform not tracked yet: Super Nintendo"},
-		{ebay.Product{Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0083717200505"}}, "0083717200253", "does not list this code"},
-		{ebay.Product{Title: "", GTINs: []string{"0083717200253"}}, "0083717200253", "no title"},
-		{ebay.Product{Title: "Memory Card", GTINs: []string{"0083717200253"}}, "0083717200253", "no platform"},
+		{ebay.Product{Title: "Sonic the Hedgehog 2 (Sega Genesis, 1992)", GTINs: []string{"000000000048"}}, "0000000000048", "platform not tracked yet: Sega Genesis"},
+		{ebay.Product{Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0000002000114"}}, "0000002000107", "does not list this code"},
+		{ebay.Product{Title: "", GTINs: []string{"0000002000107"}}, "0000002000107", "no title"},
+		{ebay.Product{Title: "Memory Card", GTINs: []string{"0000002000107"}}, "0000002000107", "no platform"},
 	}
 	for _, c := range cases {
 		if _, why := ebay.ParseProduct(c.p, c.code); !strings.Contains(why, c.want) {
@@ -74,18 +78,18 @@ func TestResolveCodeReadsTheBestAttestedProduct(t *testing.T) {
 		"/buy/browse/v1/item_summary/search": searchByCode,
 		"/buy/browse/v1/item/v1|1|0":         blackLabelItem,
 	})
-	got, err := c.ResolveCode(context.Background(), "083717200253")
+	got, err := c.ResolveCode(context.Background(), "000002000107")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ebay.Resolution{Code: "0083717200253", EPID: "5611", ProductTitle: "Silent Hill 2 (PlayStation 2, 2001)", Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantNone, Region: catalog.RegionNTSCU, Year: 2001, Listings: 4}
+	want := ebay.Resolution{Code: "0000002000107", EPID: "5611", ProductTitle: "Silent Hill 2 (PlayStation 2, 2001)", Name: "Silent Hill 2", Platform: catalog.PS2, Variant: catalog.VariantNone, Region: catalog.RegionNTSCU, Year: 2001, Listings: 4}
 	if got != want {
 		t.Errorf("ResolveCode = %+v, want %+v", got, want)
 	}
 	if len(*calls) != 2 {
 		t.Fatalf("calls = %v, want one search and one item read", *calls)
 	}
-	if !strings.Contains((*calls)[0], "gtin=0083717200253") || strings.Contains((*calls)[0], "q=") {
+	if !strings.Contains((*calls)[0], "gtin=0000002000107") || strings.Contains((*calls)[0], "q=") {
 		t.Errorf("search %q, want it by code and not by words", (*calls)[0])
 	}
 	// Identifying a box looks at listings from anywhere; only prices keep to US ones.
@@ -97,7 +101,7 @@ func TestResolveCodeReadsTheBestAttestedProduct(t *testing.T) {
 func TestResolveCodeAnswersUnresolvedWithoutAFault(t *testing.T) {
 	t.Parallel()
 	c, calls := harvestServer(t, map[string]string{"/buy/browse/v1/item_summary/search": `{"total": 0, "itemSummaries": []}`})
-	_, err := c.ResolveCode(context.Background(), "4902370504729")
+	_, err := c.ResolveCode(context.Background(), "4900000000023")
 	var u *ebay.Unresolved
 	if !errors.As(err, &u) || !strings.Contains(u.Reason, "no eBay US listing") {
 		t.Fatalf("err = %v, want an Unresolved answer", err)
@@ -114,12 +118,12 @@ func TestEntriesFoundByBarcodeAreSearchedByIt(t *testing.T) {
 	t.Parallel()
 	c, calls := harvestServer(t, map[string]string{"/buy/browse/v1/item_summary/search": searchByCode})
 	g := catalog.Game{ID: "silent-hill-2-ps2", Title: "Silent Hill 2", Platform: catalog.PS2, Region: catalog.RegionNTSCU,
-		Ebay: catalog.EbayHints{Query: "Silent Hill 2 (ps2, \"playstation 2\")", GTIN: "0083717200253"}}
+		Ebay: catalog.EbayHints{Query: "Silent Hill 2 (ps2, \"playstation 2\")", GTIN: "0000002000107"}}
 	s, err := c.Listings(context.Background(), g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Query != "gtin:0083717200253" || len(s.Listings) != 4 {
+	if s.Query != "gtin:0000002000107" || len(s.Listings) != 4 {
 		t.Errorf("sample = %q with %d listings", s.Query, len(s.Listings))
 	}
 	if !c.HasWideSearch(g) {
@@ -143,13 +147,13 @@ func TestRegionOfReadsTheTitleThenTheCode(t *testing.T) {
 		code, title string
 		want        catalog.Region
 	}{
-		{"0083717200253", "Silent Hill 2 (PlayStation 2, 2001)", catalog.RegionNTSCU},
-		{"4902370504729", "Battle Stadium D.O.N (Nintendo GameCube, 2006)", catalog.RegionNTSCJ},
-		{"0711719123450", "God of War PAL (PlayStation 2, 2005)", catalog.RegionPAL},
-		{"0045496736705", "Mother 3 Japan Import (Game Boy Advance, 2006)", catalog.RegionNTSCJ},
-		{"5030930012345", "Burnout 3 (PlayStation 2, 2004)", catalog.RegionPAL},
-		{"7891234567895", "Some Game (PlayStation 2, 2004)", catalog.RegionNTSCU},
-		{"0045496870058", "Super Mario 64 Made in Japan (Nintendo 64)", catalog.RegionNTSCU},
+		{"0000002000107", "Silent Hill 2 (PlayStation 2, 2001)", catalog.RegionNTSCU},
+		{"4900000000023", "Battle Stadium D.O.N (Nintendo GameCube, 2006)", catalog.RegionNTSCJ},
+		{"0000002009025", "God of War PAL (PlayStation 2, 2005)", catalog.RegionPAL},
+		{"0000002000060", "Mother 3 Japan Import (Game Boy Advance, 2006)", catalog.RegionNTSCJ},
+		{"2000002009023", "Burnout 3 (PlayStation 2, 2004)", catalog.RegionPAL},
+		{"7890000000017", "Some Game (PlayStation 2, 2004)", catalog.RegionNTSCU},
+		{"0000002000084", "Super Mario 64 Made in Japan (Nintendo 64)", catalog.RegionNTSCU},
 	}
 	for _, c := range cases {
 		if got := ebay.RegionOf(c.code, c.title); got != c.want {

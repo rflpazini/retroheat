@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts'
 import { useJson } from '@/lib/data'
+import { useLibraryGame } from '@/lib/library'
 import { conditionColor, formatDate, middleHalf, money } from '@/lib/format'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import {
@@ -74,7 +75,19 @@ export function Game() {
   const detail = useJson<GameDetail>(id ? `games/${id}.json` : null)
   const board = useJson<LatestFile>(platform ? `latest/${platform}.json` : null)
 
-  const game = detail.status === 'ready' ? detail.data : undefined
+  // A game with neither a history nor a page of its own may be one the
+  // library names and the catalog does not price yet: the library is asked
+  // then, and only then.
+  const missing = history.status === 'error' && history.error === '404' && detail.status === 'error'
+  const library = useLibraryGame(missing && id ? id : null)
+  const libraryGame = missing ? library.game : null
+
+  const game: GameDetail | undefined =
+    detail.status === 'ready'
+      ? detail.data
+      : libraryGame
+        ? { id: libraryGame.id, title: libraryGame.title, platform: libraryGame.platform, region: libraryGame.region, variant: 'none', info: libraryGame.info }
+        : undefined
   const boardEntry = board.status === 'ready' ? board.data.games.find((g) => g.id === id) : undefined
 
   const series = useMemo(() => {
@@ -106,14 +119,14 @@ export function Game() {
   // four-listing minimum. That is a state to show, not a failure to report.
   const unpriced = history.status === 'error' && history.error === '404'
   if (history.status === 'error' && !unpriced) return <LoadError what="this game's history" />
-  if (unpriced && detail.status === 'loading') {
+  if ((unpriced && detail.status === 'loading') || library.loading) {
     return (
       <Window title="Loading…">
         <p className="pixel text-[0.6rem]">Reading disk…</p>
       </Window>
     )
   }
-  if (unpriced && detail.status === 'error') {
+  if (unpriced && detail.status === 'error' && !libraryGame) {
     return <Message title="No such game" detail="Nothing in the catalog has this id. Pick a game from any board." />
   }
   const points = history.status === 'ready' ? history.data.points : []
@@ -225,6 +238,17 @@ export function Game() {
         </Window>
       )}
 
+      {libraryGame && (
+        <div className="window bevel flex items-start gap-3 p-3">
+          <span className="pixel shrink-0 text-[0.5rem] uppercase text-[var(--primary)]">No price yet</span>
+          <p className="text-xs">
+            RetroHeat knows this game from the release lists but does not price it yet: pricing starts with the next weekly check
+            once it is on a shelf, and from then on it is priced every week, never ranked on the trending boards.
+          </p>
+        </div>
+      )}
+
+      {!libraryGame && (
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {CONDITIONS.map((c) => (
           <div key={c} className="window p-3">
@@ -244,6 +268,7 @@ export function Game() {
           <TrendPill value={boardEntry?.pct_7d ?? null} />
         </div>
       </div>
+      )}
       {boardEntry && CONDITIONS.some((c) => middleHalf(boardEntry.prices[c])) && (
         <p className="eyebrow">
           Asking prices from live eBay listings, not sales. Middle half: a quarter of sellers ask
@@ -279,6 +304,7 @@ export function Game() {
         </Window>
       )}
 
+      {!libraryGame && (
       <Window title="Price history" bodyClassName="p-4" order={3}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="eyebrow">Condition</p>
@@ -379,6 +405,7 @@ export function Game() {
             </>
           )}
       </Window>
+      )}
     </div>
   )
 }

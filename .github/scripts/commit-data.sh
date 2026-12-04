@@ -17,6 +17,11 @@
 # point, or a tracked game. Git history is the first-tier backup of data/; the
 # earlier commit simply stands until the next run.
 #
+# The guard is built from origin's code, after the reset, not from the code
+# this run started with: a run that began before a change to the rules (data
+# that may no longer carry barcodes, say) is judged by the rules on origin,
+# so it cannot push back what that change removed.
+#
 # Usage: commit-data.sh <data-dir> <branch>
 # Prints changed=true|false to $GITHUB_OUTPUT when that variable is set.
 set -euo pipefail
@@ -28,7 +33,6 @@ tools=$(mktemp -d)
 trap 'rm -rf "$fresh" "$tools"' EXIT
 
 cp -R "$data_dir/." "$fresh/"
-go build -o "$tools/dataguard" ./cmd/dataguard
 
 report() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "changed=$1" >> "$GITHUB_OUTPUT"; }
 
@@ -36,11 +40,12 @@ for attempt in 1 2 3; do
   git rebase --abort >/dev/null 2>&1 || true
   git fetch --quiet origin "$branch"
   git reset --quiet --hard "origin/$branch"
+  go build -o "$tools/dataguard" ./cmd/dataguard
   rm -rf "$data_dir"
   mkdir -p "$data_dir"
   cp -R "$fresh/." "$data_dir/"
   if ! "$tools/dataguard" -before HEAD -after-dir "$data_dir"; then
-    echo "Refusing to commit: this run's output would lose collected data (see above)." >&2
+    echo "Refusing to commit: cmd/dataguard refused this run's output (see above)." >&2
     report false
     exit 1
   fi

@@ -1,6 +1,7 @@
 import type { BarcodeHit } from '@/lib/barcode'
 import { toCSV } from '@/lib/csv'
-import { DEFAULT_REGION, isRegion, regionFromBarcode, type Region } from '@/lib/region'
+import { copyFacts, ownRegion, type KnownGame } from '@/lib/library'
+import type { Region } from '@/lib/region'
 import type { CatalogGame, Condition, Edition, PriceEntry } from '@/lib/types'
 
 /*
@@ -19,27 +20,47 @@ export interface LotItem {
   key: string
   /** 13 digits, or null for a game picked by name. */
   code: string | null
-  /** The catalog game, or null while the code is unknown. */
+  /** The game, or null while the code is unknown or still being looked up. */
   gameId: string | null
   edition: Edition | null
-  /** The box's own region when the code settles one (a JAN is Japanese). */
+  /** The box's own region when it is another release than its game (a JAN is Japanese, the database says a box is PAL). */
   region: Region | null
   condition: Condition
+  /** The serial the database gives for the box, when it gives one. */
+  serial?: string | null
+  /** A library game's title, platform and own region, which catalog.json cannot give; null for a catalog game. */
+  title?: string | null
+  platform?: string | null
+  gameRegion?: string | null
 }
 
-/** A scanned code as a counter line: the game when the code is known, and the region a JAN settles. */
-export function lineFor(code: string, hit: BarcodeHit | null, entryRegion: string | undefined, key: string): LotItem {
-  const jan = regionFromBarcode(code)
-  const entry = isRegion(entryRegion) ? entryRegion : DEFAULT_REGION
+/** A box just scanned: on the counter at once, in the order it came, while its code is looked up. */
+export function pendingLine(code: string, key: string): LotItem {
+  // A box was scanned, so it is presumed complete until the person says otherwise.
+  return { key, code, gameId: null, edition: null, region: null, condition: 'cib' }
+}
+
+/**
+ * What a found code tells its line: the game and its printing, the box's
+ * region (only when it is another release than the game) and serial, and
+ * for a library game its name and own region.
+ */
+export function foundLine(code: string | null, hit: BarcodeHit, game: KnownGame): Partial<LotItem> {
+  const { region, serial } = copyFacts(code, hit.box, ownRegion(game))
   return {
-    key,
-    code,
-    gameId: hit?.id ?? null,
-    edition: hit?.variant ?? null,
-    region: jan && jan !== entry ? jan : null,
-    // A box was scanned, so it is presumed complete until the person says otherwise.
-    condition: 'cib',
+    gameId: game.id,
+    edition: hit.variant,
+    region,
+    serial,
+    title: game.library ? game.title : null,
+    platform: game.library ? game.platform : null,
+    gameRegion: game.library ? ownRegion(game) : null,
   }
+}
+
+/** What a counter line records on the shelf: the box it came from, as the line has it. */
+export function shelfFacts(item: LotItem): { barcode: string | null; edition: Edition | null; region: Region | null; serial: string | null } {
+  return { barcode: item.code, edition: item.edition, region: item.region, serial: item.serial ?? null }
 }
 
 /**
@@ -99,9 +120,9 @@ export function lotCSV(
     return [
       item.code ?? '',
       item.gameId ?? '',
-      game?.title ?? '',
-      game?.platform ?? '',
-      item.region ?? game?.region ?? '',
+      game?.title ?? item.title ?? '',
+      game?.platform ?? item.platform ?? '',
+      item.region ?? game?.region ?? item.gameRegion ?? '',
       item.edition ?? '',
       item.condition,
       amount(asking),

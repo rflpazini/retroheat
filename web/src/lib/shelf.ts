@@ -1,3 +1,4 @@
+import { explainError, type ApiError } from '@/lib/retry'
 import { headlineFromMap } from '@/lib/format'
 import { regionMismatch, type Region } from '@/lib/region'
 import type { Condition, Edition, PriceEntry } from '@/lib/types'
@@ -109,6 +110,46 @@ export interface BarcodePair {
   game_id: string
 }
 
+/**
+ * What the database knows of one scanned code (migration 0009's
+ * lookup_barcode): the game, and the box. The region and serial are the ones
+ * printed on that box; game_region is the game's own. The site holds no list
+ * of codes: each is asked for when it is scanned, by the person scanning it.
+ */
+export interface CodeRow {
+  code: string
+  game_id: string
+  title: string
+  platform: string
+  game_region: string | null
+  region: string | null
+  serial: string | null
+  variant: string | null
+}
+
+/**
+ * Why a lookup gave no answer: nobody signed in, the day's lookups used up,
+ * a code that is not 13 digits, or a store without migration 0009.
+ */
+export type LookupRefusal = 'signed-out' | 'limit' | 'malformed' | 'absent'
+
+export class LookupRefused extends Error {
+  constructor(readonly reason: LookupRefusal) {
+    super(`barcode lookup refused: ${reason}`)
+    this.name = 'LookupRefused'
+  }
+}
+
+/** The error a failed lookup_barcode call becomes: one of its refusals, or a failure in the site's usual words. */
+export function lookupFailure(error: ApiError): Error {
+  if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) return new LookupRefused('absent')
+  // The function's own refusal, or the grant's when the call went out with the anon key.
+  if (/sign in to look up barcodes/i.test(error.message) || error.code === '42501') return new LookupRefused('signed-out')
+  if (/barcode lookup limit reached/i.test(error.message)) return new LookupRefused('limit')
+  if (/a barcode is 13 digits/i.test(error.message)) return new LookupRefused('malformed')
+  return new Error(explainError(error))
+}
+
 /** The most a copy can be recorded as costing, matching the database check. */
 export const MAX_PAID_CENTS = 100_000_000
 /** The longest note a copy can carry, matching the database check. */
@@ -145,6 +186,8 @@ export interface ShelfBackend {
   listBarcodePairs(): Promise<BarcodePair[]>
   /** Remembers, or with a new game corrects, which game a barcode belongs to. */
   saveBarcodePair(code: string, gameId: string): Promise<void>
+  /** The game and box a scanned code names, null when the database has no such code; throws LookupRefused or an Error (migration 0009). */
+  lookupBarcode(code: string): Promise<CodeRow | null>
   /** Queues an unknown barcode for the scheduled job to look up on eBay (migration 0008). */
   requestLookup(code: string): Promise<void>
   /** The sharing choices, or null when the person never made any. */

@@ -6,14 +6,14 @@ function type(feed: (k: string, t: number) => boolean, keys: string[], gap: numb
   return keys.map((k, i) => feed(k, start + i * gap))
 }
 
-const UPC = '083717200253'.split('')
+const UPC = '000001000016'.split('')
 
 describe('createWedge', () => {
   it('reads a fast run of digits ending in Enter as a barcode, in its 13-digit form', () => {
     const onCode = vi.fn()
     const w = createWedge(onCode)
     const ended = type(w.feed, [...UPC, 'Enter'], 12)
-    expect(onCode).toHaveBeenCalledWith('0083717200253')
+    expect(onCode).toHaveBeenCalledWith('0000001000016')
     // Only the Enter that closed the scan is reported, so a form does not also submit.
     expect(ended.at(-1)).toBe(true)
     expect(ended.slice(0, -1).every((e) => !e)).toBe(true)
@@ -48,7 +48,7 @@ describe('createWedge', () => {
     w.feed('7', 0)
     // A pause, then a real scan: the stray digit is not glued to its front.
     type(w.feed, [...UPC, 'Enter'], 10, 2000)
-    expect(onCode).toHaveBeenCalledWith('0083717200253')
+    expect(onCode).toHaveBeenCalledWith('0000001000016')
     type(w.feed, [...UPC, 'Enter'], 10, 9000)
     expect(onCode).toHaveBeenCalledTimes(2)
   })

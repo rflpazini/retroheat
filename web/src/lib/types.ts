@@ -7,7 +7,7 @@ export const CONDITIONS: Condition[] = ['loose', 'cib', 'new']
 /** Cents per condition, for files that carry one figure rather than a full Price. */
 export type PriceMap = Partial<Record<Condition, number>>
 
-export const PLATFORMS = ['ps2', 'ps3', 'gamecube', 'psp', 'vita', 'n64', 'dreamcast', 'gb', 'gbc', 'gba'] as const
+export const PLATFORMS = ['ps2', 'ps3', 'gamecube', 'psp', 'vita', 'snes', 'n64', 'dreamcast', 'gb', 'gbc', 'gba'] as const
 export type Platform = (typeof PLATFORMS)[number]
 
 export const PLATFORM_LABELS: Record<Platform, string> = {
@@ -16,6 +16,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   gamecube: 'GameCube',
   psp: 'PSP',
   vita: 'PS Vita',
+  snes: 'Super Nintendo',
   n64: 'Nintendo 64',
   dreamcast: 'Dreamcast',
   gb: 'Game Boy',
@@ -29,11 +30,17 @@ export const PLATFORM_SHORT: Record<Platform, string> = {
   gamecube: 'GCN',
   psp: 'PSP',
   vita: 'VITA',
+  snes: 'SNES',
   n64: 'N64',
   dreamcast: 'DC',
   gb: 'GB',
   gbc: 'GBC',
   gba: 'GBA',
+}
+
+/** The short label of a platform id, or the id in capitals for a platform this build does not list yet. */
+export function platformShort(platform: string): string {
+  return (PLATFORM_SHORT as Record<string, string>)[platform] ?? platform.toUpperCase()
 }
 
 export const CONDITION_LABELS: Record<Condition, string> = {

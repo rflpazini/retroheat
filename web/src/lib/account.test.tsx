@@ -383,3 +383,75 @@ describe('the Supabase SDK is a cost of signing in, not of reading prices', () =
     await waitFor(() => expect(loads).toBe(1))
   })
 })
+
+describe('a scanned code is asked of the database once', () => {
+  const row = {
+    code: '2000000000015',
+    game_id: 'made-up-quest-ps2',
+    title: 'Made-Up Quest',
+    platform: 'ps2',
+    game_region: 'NTSC-U',
+    region: 'PAL',
+    serial: null,
+    variant: null,
+  }
+  let account: ReturnType<typeof useAccount>
+  function Grab() {
+    account = useAccount()
+    return <p>{account.status}</p>
+  }
+  function renderGrab(backend: ShelfBackend) {
+    render(
+      <MemoryRouter>
+        <AccountProvider backend={() => Promise.resolve(backend)}>
+          <Grab />
+        </AccountProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('joins a lookup in flight and keeps an answer, but asks again about a code it did not know', async () => {
+    const { backend, state } = memoryBackend({ user: testUser, codes: [row] })
+    renderGrab(backend)
+    await screen.findByText('signed-in')
+    const [a, b] = await Promise.all([account.lookupBarcode(row.code), account.lookupBarcode(row.code)])
+    expect(a).toEqual(row)
+    expect(b).toEqual(row)
+    expect(await account.lookupBarcode(row.code)).toEqual(row)
+    expect(state.lookups).toEqual([row.code])
+
+    expect(await account.lookupBarcode('2000000000022')).toBeNull()
+    expect(await account.lookupBarcode('2000000000022')).toBeNull()
+    expect(state.lookups).toEqual([row.code, '2000000000022', '2000000000022'])
+  })
+
+  it('keeps no failure', async () => {
+    const failing = memoryBackend({ user: testUser, lookup: 'fail' })
+    renderGrab(failing.backend)
+    await screen.findByText('signed-in')
+    await expect(account.lookupBarcode(row.code)).rejects.toThrow('Failed to fetch')
+    await expect(account.lookupBarcode(row.code)).rejects.toThrow('Failed to fetch')
+    expect(failing.state.lookups).toHaveLength(2)
+  })
+
+  it('refuses without asking anyone when nobody is signed in', async () => {
+    const { backend, state } = memoryBackend({ codes: [row] })
+    renderGrab(backend)
+    await screen.findByText('signed-out')
+    await expect(account.lookupBarcode(row.code)).rejects.toMatchObject({ reason: 'signed-out' })
+    expect(state.lookups).toEqual([])
+  })
+
+  it('forgets every answer when the person changes', async () => {
+    const { backend, state } = memoryBackend({ user: testUser, codes: [row] })
+    renderGrab(backend)
+    await screen.findByText('signed-in')
+    await account.lookupBarcode(row.code)
+    await account.signOut()
+    await screen.findByText('signed-out')
+    state.completeSignIn({ ...testUser, id: 'user-2' })
+    await screen.findByText('signed-in')
+    await account.lookupBarcode(row.code)
+    expect(state.lookups).toEqual([row.code, row.code])
+  })
+})

@@ -475,9 +475,9 @@ func TestShelfCountsReportsTheServersAnswer(t *testing.T) {
 func TestBarcodeReportsPagesUntilAnEmptyPage(t *testing.T) {
 	t.Parallel()
 	rows := []map[string]any{
-		{"code": "0083717200253", "game_id": "silent-hill-2-ps2", "user_id": "u1"},
-		{"code": "0083717200253", "game_id": "silent-hill-2-ps2", "user_id": "u2"},
-		{"code": "0711719501523", "game_id": "god-hand-ps2", "user_id": "u1"},
+		{"code": "0000002000107", "game_id": "silent-hill-2-ps2", "user_id": "u1"},
+		{"code": "0000002000107", "game_id": "silent-hill-2-ps2", "user_id": "u2"},
+		{"code": "0000002000146", "game_id": "god-hand-ps2", "user_id": "u1"},
 	}
 	var requests []*http.Request
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -500,7 +500,7 @@ func TestBarcodeReportsPagesUntilAnEmptyPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[2] != (mirror.BarcodeReport{Code: "0711719501523", GameID: "god-hand-ps2", UserID: "u1"}) {
+	if len(got) != 3 || got[2] != (mirror.BarcodeReport{Code: "0000002000146", GameID: "god-hand-ps2", UserID: "u1"}) {
 		t.Errorf("reports = %+v", got)
 	}
 	if len(requests) != 3 {
@@ -514,9 +514,9 @@ func TestBarcodeReportsPagesUntilAnEmptyPage(t *testing.T) {
 func TestBarcodeRequestsReadsTheQueueOldestFirst(t *testing.T) {
 	t.Parallel()
 	rows := []map[string]any{
-		{"code": "4902370504729", "created_at": "2026-12-01T10:00:00Z"},
-		{"code": "0045496830236", "created_at": "2026-12-01T11:00:00Z"},
-		{"code": "4902370504729", "created_at": "2026-12-02T09:00:00Z"},
+		{"code": "4900000000023", "created_at": "2026-12-01T10:00:00Z"},
+		{"code": "0000002000077", "created_at": "2026-12-01T11:00:00Z"},
+		{"code": "4900000000023", "created_at": "2026-12-02T09:00:00Z"},
 	}
 	var orders []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -539,7 +539,7 @@ func TestBarcodeRequestsReadsTheQueueOldestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[0] != (mirror.BarcodeRequest{Code: "4902370504729", CreatedAt: "2026-12-01T10:00:00Z"}) {
+	if len(got) != 3 || got[0] != (mirror.BarcodeRequest{Code: "4900000000023", CreatedAt: "2026-12-01T10:00:00Z"}) {
 		t.Errorf("requests = %+v", got)
 	}
 	if len(orders) == 0 || !strings.HasPrefix(orders[0], "created_at.asc") {

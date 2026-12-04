@@ -6,48 +6,52 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AccountProvider, useAccount } from '../lib/account'
-import type { BarcodeIndexFile } from '../lib/barcode'
+import { formatBarcode, type BarcodeIndexFile } from '../lib/barcode'
 import { resetCache } from '../lib/data'
 import { today } from '../lib/day'
 import type { ScanDeps } from '../lib/scanner'
 import { fakeScanner } from '../lib/scanner-fake'
 import type { CollectionItem, ShelfBackend } from '../lib/shelf'
 import { memoryBackend, testUser } from '../lib/shelf-memory'
+import { GameSourceContext, type GameSource } from '../lib/library'
 import { Collection } from '../pages/Collection'
 import { AppShell } from './AppShell'
 import { ScanDialog } from './ScanDialog'
+import { dataDir, repoData } from '../test/repo-data'
+import { codeRow, fakeCode, fakeGames, libraryGame } from '../test/fake-library'
 
-const dataDir = path.resolve(__dirname, '../../../data')
 const present = fs.existsSync(path.join(dataDir, 'catalog.json'))
 
-// Silent Hill 2's black label and its Greatest Hits reprint, as eBay's catalog lists them.
-const BLACK_LABEL = '083717200253'
-const GREATEST_HITS = '083717200505'
+// Made-up codes (valid check digit, US prefix) standing in for Silent Hill 2's black label and its Greatest Hits reprint.
+const BLACK_LABEL = '000001000016'
+const GREATEST_HITS = '000001000023'
 // A made-up code with a valid check digit, standing in for a second game's box.
-const BULLY = '0710425272295'
+const BULLY = '0000002000015'
 const index: BarcodeIndexFile = {
   as_of: '2026-10-08T00:00:00Z',
   codes: {
-    '0083717200253': { id: 'silent-hill-2-ps2' },
-    '0083717200505': { id: 'silent-hill-2-ps2', variant: 'greatest-hits' },
-    '0710425272295': { id: 'bully-ps2' },
+    '0000001000016': { id: 'silent-hill-2-ps2' },
+    '0000001000023': { id: 'silent-hill-2-ps2', variant: 'greatest-hits' },
+    '0000002000015': { id: 'bully-ps2' },
   },
 }
 
-/** The repo's data, with a barcode index of its own until the collector writes one. */
-function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: boolean; missing?: string[] } = {}) {
+/** The repo's data, with a barcode index of its own; a file can fail like a dropped connection. Returns what was fetched. */
+function serveData(barcodes: BarcodeIndexFile | null = index, opts: { catalog?: boolean; missing?: string[]; fail?: string[] } = {}) {
+  const calls: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = String(input)
     const rel = url.slice(url.indexOf('/data/') + '/data/'.length)
+    calls.push(rel)
     if (rel === 'catalog.json' && opts.catalog === false) throw new TypeError('Failed to fetch')
+    if (opts.fail?.includes(rel)) throw new TypeError('Failed to fetch')
     if (opts.missing?.includes(rel)) return new Response('{}', { status: 404 })
     if (rel === 'barcodes.json') {
       return barcodes ? new Response(JSON.stringify(barcodes), { status: 200 }) : new Response('{}', { status: 404 })
     }
-    const file = path.join(dataDir, rel)
-    if (!fs.existsSync(file)) return new Response('{}', { status: 404 })
-    return new Response(fs.readFileSync(file, 'utf8'), { status: 200 })
+    return repoData(rel)
   })
+  return calls
 }
 
 /** The window as the shell opens it: only once the shelf is in, and gone again on Done. */
@@ -60,18 +64,21 @@ function Harness({ deps, onCode }: { deps: ScanDeps; onCode?: (code: string) => 
 
 function renderScanner(
   deps: ScanDeps,
-  seed: { collection?: CollectionItem[] } = {},
+  seed: Pick<NonNullable<Parameters<typeof memoryBackend>[0]>, 'collection' | 'codes' | 'lookup'> = {},
   /** Changes the backend before the window opens, e.g. to make a write slow or fail. */
   tweak?: (backend: ShelfBackend) => void,
   onCode?: (code: string) => void,
+  games: GameSource = fakeGames([]).source,
 ) {
   const { backend, state } = memoryBackend({ user: testUser, ...seed })
   tweak?.(backend)
   render(
     <MemoryRouter>
-      <AccountProvider backend={() => Promise.resolve(backend)}>
-        <Harness deps={deps} onCode={onCode} />
-      </AccountProvider>
+      <GameSourceContext.Provider value={games}>
+        <AccountProvider backend={() => Promise.resolve(backend)}>
+          <Harness deps={deps} onCode={onCode} />
+        </AccountProvider>
+      </GameSourceContext.Provider>
     </MemoryRouter>,
   )
   return state
@@ -137,7 +144,7 @@ describe.skipIf(!present)('scanning a box onto the shelf', () => {
     view.code = GREATEST_HITS
     const form = await confirmFor('Silent Hill 2')
     expect(form.textContent).toContain('Greatest Hits')
-    expect(form.textContent).toContain('0 83717 20050 5')
+    expect(form.textContent).toContain('0 00001 00002 3')
     // Complete is chosen before anything is pressed: the box is in hand.
     expect(within(form).getByRole('button', { name: 'Complete' }).getAttribute('aria-pressed')).toBe('true')
     // Return adds: the default button has the focus once the window settles.
@@ -151,7 +158,7 @@ describe.skipIf(!present)('scanning a box onto the shelf', () => {
       condition: 'cib',
       paid_cents: 1250,
       edition: 'greatest-hits',
-      barcode: '0083717200505',
+      barcode: '0000001000023',
     })
     // The scanner asked for the price itself; no second window comes up between boxes.
     expect(screen.queryByRole('dialog', { name: /on the shelf/i })).toBeNull()
@@ -193,23 +200,23 @@ describe.skipIf(!present)('scanning a box onto the shelf', () => {
     const state = renderScanner(deps)
     const user = userEvent.setup()
 
-    view.code = '4901234567894'
+    view.code = '4900000000108'
     expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
-    expect(document.body.textContent).toContain('4 901234 567894')
+    expect(document.body.textContent).toContain('4 900000 000108')
     // The unknown box is queued for the scheduled lookup as well.
-    await waitFor(() => expect(state.requests.has('4901234567894')).toBe(true))
+    await waitFor(() => expect(state.requests.has('4900000000108')).toBe(true))
     await user.type(screen.getByLabelText(/find the game/i), 'silent hill 2')
     const hits = await screen.findByRole('list', { name: /matching games/i })
     await user.click(within(hits).getAllByRole('button')[0])
 
     const form = await confirmFor('Silent Hill 2')
     await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
-    await waitFor(() => expect(state.barcodePairs.get('4901234567894')).toBe('silent-hill-2-ps2'))
-    expect(state.copyOf('silent-hill-2-ps2')).toMatchObject({ barcode: '4901234567894', edition: null })
+    await waitFor(() => expect(state.barcodePairs.get('4900000000108')).toBe('silent-hill-2-ps2'))
+    expect(state.copyOf('silent-hill-2-ps2')).toMatchObject({ barcode: '4900000000108', edition: null })
 
     view.code = null
     await new Promise((r) => setTimeout(r, 60))
-    view.code = '4901234567894'
+    view.code = '4900000000108'
     const again = await confirmFor('Silent Hill 2')
     expect(again.textContent).toMatch(/already on your shelf/i)
   })
@@ -222,13 +229,13 @@ describe.skipIf(!present)('scanning a box onto the shelf', () => {
     expect(await screen.findByText(/camera access was refused/i)).toBeDefined()
     await user.click(screen.getByRole('button', { name: 'Type Number…' }))
     const field = screen.getByLabelText(/the number under the bars/i)
-    await user.type(field, '08371720025{Enter}')
+    await user.type(field, '00000100001{Enter}')
     expect(await screen.findByText(/that is not a whole barcode/i)).toBeDefined()
 
     await user.clear(field)
-    await user.type(field, '0 83717 20025 3{Enter}')
+    await user.type(field, '0 00001 00001 6{Enter}')
     const form = await confirmFor('Silent Hill 2')
-    expect(form.textContent).toContain('0 83717 20025 3')
+    expect(form.textContent).toContain('0 00001 00001 6')
   })
 
   it('treats a missing barcode file as knowing no barcodes yet', async () => {
@@ -440,9 +447,9 @@ describe.skipIf(!present)('the scanner under a slow or failing store', () => {
     await user.keyboard('{Escape}')
 
     // The pairings arrive late, and a box paired on another device now scans.
-    late.resolve([{ code: '4901234567894', game_id: 'bully-ps2' }])
+    late.resolve([{ code: '4900000000108', game_id: 'bully-ps2' }])
     await sleep(20)
-    view.code = '4901234567894'
+    view.code = '4900000000108'
     expect(await confirmFor('Bully')).toBeDefined()
   })
 })
@@ -583,7 +590,7 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
     const dialog = screen.getByRole('dialog', { name: /scan barcode/i })
     await waitFor(() => expect(document.activeElement).toBe(dialog))
 
-    readerScan('0710425272295')
+    readerScan('0000002000015')
     const next = await takeOutFor('Bully')
     expect(within(next).getByRole('radio', { name: /Loose/ })).toBeDefined()
   })
@@ -637,7 +644,7 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
           condition: 'loose',
           edition: 'greatest-hits',
           region: 'PAL',
-          barcode: '0083717200505',
+          barcode: '0000001000023',
           paid_cents: 500,
         }),
       ],
@@ -827,7 +834,7 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Take Out' }))
-    view.code = '4901234567894'
+    view.code = '4900000000108'
     expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
     await user.type(screen.getByLabelText(/find the game/i), 'silent hill 2')
     await user.click(within(await screen.findByRole('list', { name: /matching games/i })).getAllByRole('button')[0])
@@ -835,7 +842,7 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
     const form = await takeOutFor('Silent Hill 2')
     await user.click(within(form).getByRole('button', { name: 'Record Sale' }))
     await waitFor(() => expect(state.collection.get('sh2')?.sold_on).toBe(today()))
-    await waitFor(() => expect(state.barcodePairs.get('4901234567894')).toBe('silent-hill-2-ps2'))
+    await waitFor(() => expect(state.barcodePairs.get('4900000000108')).toBe('silent-hill-2-ps2'))
   })
 
   it('offers no way to take out on the price check counter, which never writes to the shelf', async () => {
@@ -843,5 +850,228 @@ describe.skipIf(!present)('scanning a box off the shelf', () => {
     renderScanner(deps, {}, undefined, () => {})
     await screen.findByRole('dialog', { name: /scan to the counter/i })
     expect(screen.queryByRole('button', { name: 'Take Out' })).toBeNull()
+  })
+})
+
+// Made-up games and codes: nothing here is a real box. Made-Up Quest is a US
+// PS2 game the catalog does not price, with a US box and a PAL box; Pretend
+// Robo is a PAL game nobody has a code for; Nowhere Racer was released in
+// none of the three regions.
+const quest = libraryGame('made-up-quest-ps2', 'Made-Up Quest', 'ps2', 'NTSC-U', 2004)
+const robo = libraryGame('pretend-robo-ps2', 'Pretend Robo', 'ps2', 'PAL', 2003)
+const nowhere = libraryGame('nowhere-racer-ps2', 'Nowhere Racer', 'ps2', null)
+const QUEST = fakeCode('200000000001')
+const QUEST_PAL = fakeCode('200000000002')
+const NOWHERE = fakeCode('200000000005')
+const JAPANESE = fakeCode('490000000001')
+// A made-up code the catalog's own barcodes give to Silent Hill 2.
+const PRICED = fakeCode('200000000003')
+const withPriced: BarcodeIndexFile = { ...index, codes: { ...index.codes, [PRICED]: { id: 'silent-hill-2-ps2' } } }
+const codes = [
+  codeRow(QUEST, quest, { serial: 'SLUS-00001' }),
+  codeRow(QUEST_PAL, quest, { region: 'PAL', serial: 'SLES-00001' }),
+  codeRow(NOWHERE, nowhere, { region: 'NTSC-J' }),
+]
+
+function gate() {
+  let open!: () => void
+  const promise = new Promise<void>((r) => (open = r))
+  return { promise, open }
+}
+
+describe.skipIf(!present)('scanning a game the catalog does not price', () => {
+  beforeEach(() => {
+    resetCache()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("finds it, shows the box's region and serial, says there is no price yet, and puts it on the shelf", async () => {
+    const calls = serveData(index)
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { codes })
+    const user = userEvent.setup()
+
+    view.code = QUEST
+    const form = await confirmFor('Made-Up Quest')
+    expect(form.textContent).toContain(`PS2 · NTSC-U · SLUS-00001 · ${formatBarcode(QUEST)}`)
+    expect(form.textContent).toMatch(/no price yet: pricing starts with the next weekly check once it is on a shelf/i)
+    expect(form.textContent).not.toMatch(/asking \$|no price at this condition/i)
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Add to Shelf'))
+
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.copyOf(quest.id)).toBeDefined())
+    // The game is NTSC-U, like this box, so the copy names no region of its own.
+    expect(state.copyOf(quest.id)).toMatchObject({ condition: 'cib', barcode: QUEST, serial: 'SLUS-00001', region: null, edition: null })
+    // Known to the database: nothing to look up, and no game page to read an about from.
+    expect(state.requests.size).toBe(0)
+    expect(state.lookups).toEqual([QUEST])
+    expect(calls).not.toContain(`games/${quest.id}.json`)
+    expect((await screen.findByRole('list', { name: /added this session/i })).textContent).toContain('Made-Up Quest')
+  })
+
+  it("records a box of another release with that release's region", async () => {
+    serveData(index)
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { codes })
+    const user = userEvent.setup()
+
+    view.code = QUEST_PAL
+    const form = await confirmFor('Made-Up Quest')
+    expect(form.textContent).toContain('PS2 · PAL · SLES-00001')
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.copyOf(quest.id)).toMatchObject({ region: 'PAL', serial: 'SLES-00001' }))
+  })
+
+  it('keeps the region printed on the box of a game released in none of the three', async () => {
+    serveData(index)
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { codes })
+    const user = userEvent.setup()
+
+    view.code = NOWHERE
+    const form = await confirmFor('Nowhere Racer')
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.copyOf(nowhere.id)).toMatchObject({ region: 'NTSC-J', serial: null }))
+  })
+
+  it('takes a copy of it out like any other', async () => {
+    serveData(index)
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { codes, collection: [copyOf('quest', quest.id, { barcode: QUEST })] })
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Take Out' }))
+    view.code = QUEST
+    const form = await takeOutFor('Made-Up Quest')
+    await user.type(within(form).getByLabelText(/sold for/i), '20')
+    await user.click(within(form).getByRole('button', { name: 'Record Sale' }))
+    await waitFor(() => expect(state.collection.get('quest')).toMatchObject({ sold_cents: 2000, sold_on: today() }))
+  })
+
+  it('pairs an unknown box with any released game, searching only once something is typed', async () => {
+    serveData(index)
+    const games = fakeGames([quest, robo])
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { codes }, undefined, undefined, games.source)
+    const user = userEvent.setup()
+
+    view.code = JAPANESE
+    expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
+    await waitFor(() => expect(state.requests.has(JAPANESE)).toBe(true))
+    expect(games.calls.search).toEqual([])
+
+    await user.type(screen.getByLabelText(/find the game/i), 'pretend')
+    const hits = await screen.findByRole('list', { name: /matching games/i })
+    const pick = await within(hits).findByRole('button', { name: /Pretend Robo/ })
+    expect(pick.textContent).toMatch(/PS2.*no price yet/)
+    expect(games.calls.search).toEqual(['pretend'])
+    await user.click(pick)
+
+    const form = await confirmFor('Pretend Robo')
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.barcodePairs.get(JAPANESE)).toBe(robo.id))
+    // A Japanese barcode on a PAL game: the copy says so.
+    expect(state.copyOf(robo.id)).toMatchObject({ barcode: JAPANESE, region: 'NTSC-J' })
+
+    // From then on the box scans as that game, by the pairing, without asking the database again.
+    view.code = null
+    await sleep(60)
+    view.code = JAPANESE
+    expect((await confirmFor('Pretend Robo')).textContent).toMatch(/already on your shelf/i)
+    expect(state.lookups).toEqual([JAPANESE])
+    expect(games.calls.byIds).toEqual([])
+  })
+
+  it('never offers a box for pairing when neither the database nor the catalog barcodes could be reached', async () => {
+    serveData(index, { fail: ['barcodes.json'] })
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { lookup: 'fail' })
+
+    view.code = QUEST
+    expect(await screen.findByText(/could not be reached/i, undefined, { timeout: 3000 })).toBeDefined()
+    expect(screen.queryByText(/which game is this/i)).toBeNull()
+    expect(state.requests.size).toBe(0)
+  })
+
+  it("says plainly when the day's lookups are used up, and still lets the person pair the box by hand", async () => {
+    serveData(withPriced)
+    const games = fakeGames([quest, robo])
+    const { view, deps } = fakeScanner()
+    const state = renderScanner(deps, { lookup: 'limit' }, undefined, undefined, games.source)
+    const user = userEvent.setup()
+
+    view.code = QUEST
+    expect(await screen.findByText(/which game is this/i, undefined, { timeout: 3000 })).toBeDefined()
+    expect(screen.getByText(/as many barcodes as a day allows/i)).toBeDefined()
+    // Nobody could say whether the database knows it, so it is not queued as unknown.
+    expect(state.requests.size).toBe(0)
+
+    // Pairing is the person's own record, not a lookup: it works at the limit.
+    await user.type(screen.getByLabelText(/find the game/i), 'pretend')
+    await user.click(await within(await screen.findByRole('list', { name: /matching games/i })).findByRole('button', { name: /Pretend Robo/ }))
+    const form = await confirmFor('Pretend Robo')
+    await user.click(within(form).getByRole('button', { name: 'Add to Shelf' }))
+    await waitFor(() => expect(state.barcodePairs.get(QUEST)).toBe(robo.id))
+    expect(state.lookups).toEqual([QUEST])
+
+    // A box the catalog barcodes have still scans.
+    view.code = null
+    await sleep(60)
+    view.code = PRICED
+    expect(await confirmFor('Silent Hill 2')).toBeDefined()
+  })
+
+  it('asks for a sign-in again when the session has run out', async () => {
+    serveData(index)
+    const { view, deps } = fakeScanner()
+    renderScanner(deps, { lookup: 'signed-out' })
+    view.code = QUEST
+    expect(await screen.findByText(/sign in again/i, undefined, { timeout: 3000 })).toBeDefined()
+    expect(screen.queryByText(/which game is this/i)).toBeNull()
+  })
+
+  it('drops an answer that comes back after the person has moved on', async () => {
+    const slow = gate()
+    serveData(index)
+    const { view, deps } = fakeScanner()
+    renderScanner(deps, { codes }, (backend) => {
+      const ask = backend.lookupBarcode.bind(backend)
+      backend.lookupBarcode = async (code) => {
+        await slow.promise
+        return ask(code)
+      }
+    })
+    const user = userEvent.setup()
+
+    view.code = QUEST
+    await waitFor(() => expect(screen.getAllByRole('status').map((p) => p.textContent).join('\n')).toContain(`Looking up ${formatBarcode(QUEST)}…`), {
+      timeout: 3000,
+    })
+    await user.keyboard('{Escape}')
+    await screen.findByText(/point the camera at the barcode/i)
+    view.code = null
+    slow.open()
+    await sleep(60)
+    expect(screen.queryByRole('form', { name: 'Add Made-Up Quest' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: /scan barcode/i })).toBeDefined()
+  })
+
+  it('names it on the counter with no price, and keeps the camera on for the next box', async () => {
+    serveData(withPriced)
+    const { view, deps } = fakeScanner()
+    const seen: string[] = []
+    renderScanner(deps, { codes }, undefined, (code) => seen.push(code))
+
+    view.code = QUEST
+    const row = (await screen.findByText('Made-Up Quest', undefined, { timeout: 3000 })).closest('li')!
+    expect(row.textContent).toMatch(/no price yet/i)
+    view.code = null
+    await sleep(60)
+    view.code = PRICED
+    expect(await screen.findByText('Silent Hill 2', undefined, { timeout: 3000 })).toBeDefined()
+    expect(seen).toEqual([QUEST, PRICED])
   })
 })

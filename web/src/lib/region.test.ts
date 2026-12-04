@@ -47,6 +47,14 @@ describe('regionFromSerial', () => {
     ['DL-DOL-GM4E-USA', 'NTSC-U'],
     ['NUS-NSME-USA', 'NTSC-U'],
     ['NUS-NZSJ-JPN', 'NTSC-J'],
+    // The Super Nintendo's prefix is its market. Early codes have two
+    // letters, and early Super Famicom ones no market suffix at all.
+    ['SNS-MW-USA', 'NTSC-U'],
+    ['SNS-AYLE-USA', 'NTSC-U'],
+    ['SNSP-MW-EUR', 'PAL'],
+    ['SNSP-RI-NOE', 'PAL'],
+    ['SHVC-MW', 'NTSC-J'],
+    ['SHVC-AYLJ-JPN', 'NTSC-J'],
   ])('%s is %s', (serial, region) => {
     expect(regionFromSerial(serial)).toBe(region)
   })
@@ -61,11 +69,12 @@ describe('regionFromSerial', () => {
 
 describe('regionFromBarcode', () => {
   it('settles Japan from a JAN and nothing else', () => {
-    expect(regionFromBarcode('4976219001234')).toBe('NTSC-J')
-    expect(regionFromBarcode('4527823998066')).toBe('NTSC-J')
+    // Made-up codes with real prefixes: 49 and 45 are Japan's.
+    expect(regionFromBarcode('4900000000306')).toBe('NTSC-J')
+    expect(regionFromBarcode('4500000000018')).toBe('NTSC-J')
     // A UPC as 13 digits: Sony Europe prints these too, so no guess.
-    expect(regionFromBarcode('0711719123456')).toBeNull()
-    expect(regionFromBarcode('5030930012345')).toBeNull()
+    expect(regionFromBarcode('0000004000013')).toBeNull()
+    expect(regionFromBarcode('5000000000012')).toBeNull()
     expect(regionFromBarcode('49')).toBeNull()
   })
 })

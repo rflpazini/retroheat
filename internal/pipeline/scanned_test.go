@@ -21,11 +21,11 @@ func TestRunServesWhatTheScanJobFound(t *testing.T) {
 	t.Parallel()
 	dataDir, catalogDir := setup(t)
 	store := scanned.Empty()
-	store.Codes["0045496736705"] = scanned.Code{Status: scanned.Matched, GameID: "god-hand-ps2", Variant: catalog.VariantGreatestHits, Checked: "2026-09-01"}
-	store.Codes["0711719826613"] = scanned.Code{Status: scanned.Added, GameID: "uncharted-2-among-thieves-ps3", Checked: "2026-09-01"}
-	store.Codes["0045496830236"] = scanned.Code{Status: scanned.Unresolved, Reason: "platform not tracked yet: Super Nintendo", Checked: "2026-09-01"}
+	store.Codes["0000002000060"] = scanned.Code{Status: scanned.Matched, GameID: "god-hand-ps2", Variant: catalog.VariantGreatestHits, Checked: "2026-09-01"}
+	store.Codes["0000002000152"] = scanned.Code{Status: scanned.Added, GameID: "uncharted-2-among-thieves-ps3", Checked: "2026-09-01"}
+	store.Codes["0000002000077"] = scanned.Code{Status: scanned.Unresolved, Reason: "platform not tracked yet: Super Nintendo", Checked: "2026-09-01"}
 	store.Games = []scanned.Game{{ID: "uncharted-2-among-thieves-ps3", Title: "Uncharted 2: Among Thieves", Platform: catalog.PS3, Region: catalog.RegionNTSCU,
-		Variant: catalog.VariantNone, Year: 2009, Query: `Uncharted 2 Among Thieves (ps3, "playstation 3")`, GTIN: "0711719826613"}}
+		Variant: catalog.VariantNone, Year: 2009, Query: `Uncharted 2 Among Thieves (ps3, "playstation 3")`, GTIN: "0000002000152"}}
 	if err := scanned.Write(dataDir, store); err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +44,13 @@ func TestRunServesWhatTheScanJobFound(t *testing.T) {
 
 	var codes snapshot.Barcodes
 	readJSON(t, filepath.Join(dataDir, "barcodes.json"), &codes)
-	if got := codes.Codes["0711719826613"]; got.ID != "uncharted-2-among-thieves-ps3" {
+	if got := codes.Codes["0000002000152"]; got.ID != "uncharted-2-among-thieves-ps3" {
 		t.Errorf("the added game's code scans to %+v", got)
 	}
-	if got := codes.Codes["0045496736705"]; got.ID != "god-hand-ps2" || got.Variant != catalog.VariantGreatestHits {
+	if got := codes.Codes["0000002000060"]; got.ID != "god-hand-ps2" || got.Variant != catalog.VariantGreatestHits {
 		t.Errorf("the matched code scans to %+v, want god-hand-ps2 as Greatest Hits", got)
 	}
-	if _, ok := codes.Codes["0045496830236"]; ok {
+	if _, ok := codes.Codes["0000002000077"]; ok {
 		t.Error("an unresolved code must not scan to anything")
 	}
 

@@ -54,6 +54,10 @@ export function normalizeSerial(raw: string): string | null {
 */
 const SONY = /^([SU][CL]|B[CL]|N[PU])([UEJP])[A-Z]-?\d/
 const VITA: Record<string, Region> = { PCSA: 'NTSC-U', PCSE: 'NTSC-U', PCSB: 'PAL', PCSF: 'PAL', PCSG: 'NTSC-J', PCSC: 'NTSC-J' }
+// The Super Nintendo's prefix is the market (SNS-MW-USA, SNSP-MW-EUR,
+// SHVC-MW): its early codes have two letters and the early Super Famicom
+// ones no market suffix, so the prefix decides rather than the suffix.
+const SNES: Record<string, Region> = { 'SNS-': 'NTSC-U', SNSP: 'PAL', SHVC: 'NTSC-J' }
 const NINTENDO_SUFFIX: Record<string, Region> = { USA: 'NTSC-U', CAN: 'NTSC-U', JPN: 'NTSC-J', EUR: 'PAL', UKV: 'PAL', NOE: 'PAL', FRA: 'PAL', ESP: 'PAL', ITA: 'PAL', AUS: 'PAL', HOL: 'PAL', SCN: 'PAL' }
 const NINTENDO_CODE = /^(?:DL-)?(?:DOL|NUS)-[A-Z0-9]{3}([EJPDFSIUX])\b/
 
@@ -61,7 +65,7 @@ const NINTENDO_CODE = /^(?:DL-)?(?:DOL|NUS)-[A-Z0-9]{3}([EJPDFSIUX])\b/
 export function regionFromSerial(serial: string | null | undefined): Region | null {
   if (!serial) return null
   const s = serial.toUpperCase()
-  const vita = VITA[s.slice(0, 4)]
+  const vita = VITA[s.slice(0, 4)] ?? SNES[s.slice(0, 4)]
   if (vita) return vita
   const sony = SONY.exec(s)
   if (sony) {

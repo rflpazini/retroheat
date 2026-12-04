@@ -1,12 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAccount } from '@/lib/account'
 import { useJson } from '@/lib/data'
 import { conditionColor, heat, money, moneyExact, pct, signedMoney } from '@/lib/format'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
+import { useKnownGames, type KnownGame } from '@/lib/library'
 import { usePriceIndex } from '@/lib/prices'
 import { onShelf, shelfValue, soldSummary, type CollectionItem, type ShelfLine, type ShelfValue } from '@/lib/shelf'
-import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile, type CatalogGame } from '@/lib/types'
+import { CONDITION_LABELS, PLATFORM_SHORT, type CatalogFile } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { PaidField } from '@/components/PaidField'
 import { QuickAdd } from '@/components/QuickAdd'
@@ -50,6 +51,10 @@ function Shelf() {
   const account = useAccount()
   const catalog = useJson<CatalogFile>('catalog.json')
   const { index, loading } = usePriceIndex()
+  // A game the catalog does not list is named by the library, which is asked only about those games.
+  const collection = account.collection
+  const ids = useMemo(() => (collection.status === 'ready' ? [...collection.data.values()].map((i) => i.game_id) : []), [collection])
+  const known = useKnownGames(ids, catalog)
 
   // The home-screen shortcut opens the collection with ?scan=1: straight to
   // the camera, and the address is put back so a reload does not reopen it.
@@ -67,7 +72,7 @@ function Shelf() {
     )
   }, [params, setParams, openScan])
 
-  if (account.collection.status === 'loading' || loading || catalog.status === 'loading') {
+  if (account.collection.status === 'loading' || loading || known.loading) {
     return (
       <Window title="Loading…">
         <p className="pixel text-[0.6rem]">Reading disk…</p>
@@ -79,7 +84,7 @@ function Shelf() {
   }
 
   const items = [...account.collection.data.values()]
-  const byId = new Map<string, CatalogGame>(catalog.status === 'ready' ? catalog.data.games.map((g) => [g.id, g]) : [])
+  const byId: Map<string, KnownGame> = known.byId
   const sold = soldSummary(items)
   const value = shelfValue(items, index, 5, (id) => byId.get(id)?.region)
   const nameOf = (l: ShelfLine) => byId.get(l.item.game_id)?.title ?? l.item.game_id
@@ -99,6 +104,8 @@ function Shelf() {
   const gamesLabel = `${games} ${games === 1 ? 'game' : 'games'}`
   const countLabel = shelf.length === games ? gamesLabel : `${shelf.length} copies · ${gamesLabel}`
   const empty = shelf.length === 0
+  // Named by the library and priced by nobody yet: unpriced, never a zero.
+  const notYet = value.lines.filter((l) => byId.get(l.item.game_id)?.library).length
 
   return (
     <div className={cn('flex flex-col gap-4 lg:min-h-0 lg:flex-1', wide.layout)}>
@@ -178,7 +185,11 @@ function Shelf() {
                         <td className="p-2 text-right">
                           {/* The price is for the copy's condition, so the condition sits under it. */}
                           <div className="flex flex-col items-end">
-                            {l.other_release_cents !== null ? (
+                            {game?.library ? (
+                              <span className="text-xs text-[var(--muted-foreground)]" title="Pricing starts with the next weekly check now that it is on a shelf">
+                                no price yet
+                              </span>
+                            ) : l.other_release_cents !== null ? (
                               <span
                                 className="tabular text-xs text-[var(--muted-foreground)]"
                                 title={`The price is for the ${game?.region ?? 'NTSC-U'} release and this copy is ${l.item.region}: shown for reference, not added to the shelf value.`}
@@ -236,8 +247,9 @@ function Shelf() {
         {!empty && (
           <p className="text-[0.7rem] text-[var(--card-foreground)]">
             <span className="window inline-block px-2 py-1">
-              A dash means no listing in that condition cleared the four-listing minimum today. Gains compare that
-              asking price with what you typed as paid, in the same dollars.
+              A dash means no listing in that condition cleared the four-listing minimum today.
+              {notYet > 0 && ' No price yet means the game is not on the catalog yet: pricing starts with the next weekly check.'} Gains
+              compare that asking price with what you typed as paid, in the same dollars.
             </span>
           </p>
         )}
@@ -246,9 +258,10 @@ function Shelf() {
       {!empty && (
         <div className={cn('flex flex-col gap-4', wide.side)}>
           <section aria-label="About this shelf">
-            <About value={value} countLabel={countLabel} copies={shelf.length} writable={writable} items={items} />
+            <About value={value} countLabel={countLabel} copies={shelf.length} writable={writable} items={items} notYet={notYet} />
           </section>
-          <ShelfTimeline items={items} />
+          {/* A library game has no price history yet; asking for one would only fail. */}
+          <ShelfTimeline items={items.filter((i) => !byId.get(i.game_id)?.library)} />
           {value.movers.length > 0 && (
             <Window title="What moved this week" order={2}>
               <ul className="divide-y divide-dotted divide-[var(--input)]">
@@ -284,20 +297,27 @@ function About({
   copies,
   writable,
   items,
+  notYet,
 }: {
   value: ShelfValue
   countLabel: string
   copies: number
   writable: boolean
   items: CollectionItem[]
+  /** Copies of games the library names and nobody prices yet, among the unpriced. */
+  notYet: number
 }) {
+  const asides = [
+    value.other_release > 0 ? `${value.other_release} from another region` : null,
+    notYet > 0 ? `${notYet} not priced yet` : null,
+  ].filter(Boolean)
   return (
     <Window title="About this shelf" stripe order={1}>
       <p className="eyebrow">Shelf value</p>
       <p className="tabular text-3xl font-bold">{money(value.total_cents)}</p>
       <p className="eyebrow mt-2">
         {countLabel} · {value.priced} priced · {value.unpriced} unpriced at their condition
-        {value.other_release > 0 && ` (${value.other_release} from another region)`} · asking prices, not appraisals
+        {asides.length > 0 && ` (${asides.join(', ')})`} · asking prices, not appraisals
       </p>
       <LandedLine cents={value.total_cents} />
 

@@ -65,6 +65,7 @@ describe('isPlatform', () => {
     expect(isPlatform('gb')).toBe(true)
     expect(isPlatform('gbc')).toBe(true)
     expect(isPlatform('gba')).toBe(true)
+    expect(isPlatform('snes')).toBe(true)
   })
 
   it('rejects anything else', () => {

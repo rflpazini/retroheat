@@ -59,13 +59,15 @@ var groupRe = regexp.MustCompile(`\([^()]*\)`)
 // own, and a console number must not run on into a year ("Sony PlayStation,
 // 2001" is the first PlayStation). Handhelds that also play an earlier one's
 // cartridges accept its name: a Game Boy Color cartridge is often listed as
-// plain "Game Boy".
+// plain "Game Boy". The Super Nintendo answers to its Japanese name too, but
+// not to the NES's, and "Super Nintendo 64" is a seller's slip for the N64.
 var platformNames = map[catalog.Platform]*regexp.Regexp{
 	catalog.PS2:       regexp.MustCompile(`(ps ?2|play ?station ?(2|two))([^0-9]|$)`),
 	catalog.PS3:       regexp.MustCompile(`(ps ?3|play ?station ?(3|three))([^0-9]|$)`),
 	catalog.GameCube:  regexp.MustCompile(`game ?cube|\b(gcn|ngc|gc)\b`),
 	catalog.PSP:       regexp.MustCompile(`psp|play ?station portable|\bumd\b`),
 	catalog.Vita:      regexp.MustCompile(`vita|\bpsv\b`),
+	catalog.SNES:      regexp.MustCompile(`\b(snes|sfc)\b|super ?(nes|famicom)\b|super ?nintendo( ?$| ?[^ 6]| ?6[^4])`),
 	catalog.N64:       regexp.MustCompile(`(n64|nintendo ?64)([^0-9]|$)|\bn 64\b`),
 	catalog.Dreamcast: regexp.MustCompile(`dream ?cast|\bdc\b`),
 	catalog.GB:        regexp.MustCompile(`game ?boy|\b(gb|dmg)\b`),
@@ -161,14 +163,35 @@ func foreign(title string, g catalog.Game) bool {
 			}
 		}
 	}
+	japanese := excluded(title, japaneseTerms) || g.Platform == catalog.SNES && excluded(title, famicomTerms)
 	switch g.Region {
 	case catalog.RegionPAL:
-		return excluded(title, japaneseTerms)
+		return japanese
 	case catalog.RegionNTSCJ:
 		return excluded(title, palTerms)
 	default:
-		return excluded(title, japaneseTerms) || excluded(title, palTerms) || excluded(title, otherTerms)
+		return japanese || excluded(title, palTerms) || excluded(title, otherTerms)
 	}
+}
+
+// famicomTerms are the Super Famicom's names. It was sold only in Japan, so
+// on the Super Nintendo they mark a Japanese cartridge whether or not the
+// seller says "Japan". They are kept to that platform so that no other
+// platform's listings are judged differently.
+var famicomTerms = []string{"famicom", "superfamicom", "sfc"}
+
+// superConsole is the Super Nintendo's names that begin with "Super". On that
+// platform they are taken out of a listing before its title words are
+// counted, or the console would lend its "Super" to every Super Something
+// game: Kirby's Dream Course would share two of Kirby Super Star's three words.
+var superConsole = regexp.MustCompile(`(?i)\bsuper[ -]?(nintendo|nes|famicom)\b`)
+
+// titleWords is the listing as the title match reads it.
+func titleWords(listingTitle string, p catalog.Platform) string {
+	if p != catalog.SNES {
+		return listingTitle
+	}
+	return superConsole.ReplaceAllString(listingTitle, " ")
 }
 
 // mediaOf tells the classifier how the platform packaged its games.

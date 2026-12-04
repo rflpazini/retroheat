@@ -192,13 +192,15 @@ func (c *Client) CallsLeft(ctx context.Context) (int, time.Time, error) {
 
 // productPlatform names each platform the way eBay's product titles do, e.g.
 // "Silent Hill 2 (PlayStation 2, 2001)". The Game Boy family is told apart
-// by what follows "game boy".
+// by what follows "game boy". The Super Nintendo's full name comes first so
+// that stripping it leaves no "Entertainment System" behind.
 var productPlatform = map[catalog.Platform]*regexp.Regexp{
 	catalog.PS2:       regexp.MustCompile(`\b(playstation 2|ps2)\b`),
 	catalog.PS3:       regexp.MustCompile(`\b(playstation 3|ps3)\b`),
 	catalog.GameCube:  regexp.MustCompile(`\bgame ?cube\b`),
 	catalog.PSP:       regexp.MustCompile(`\b(psp|playstation portable)\b`),
 	catalog.Vita:      regexp.MustCompile(`\bvita\b`),
+	catalog.SNES:      regexp.MustCompile(`\b(super nintendo entertainment system|super nintendo|super nes|snes|super famicom|sfc)\b`),
 	catalog.N64:       regexp.MustCompile(`\b(nintendo 64|n64)\b`),
 	catalog.Dreamcast: regexp.MustCompile(`\bdreamcast\b`),
 	catalog.GB:        regexp.MustCompile(`\bgame ?boy\b`),
@@ -252,7 +254,7 @@ func Judge(g catalog.Game, p Product) (catalog.Variant, string, bool) {
 // "Game Boy Advance" would leave a stray "advance" behind.
 var platformOrder = []catalog.Platform{
 	catalog.GBA, catalog.GBC, catalog.GB, catalog.PS2, catalog.PS3, catalog.PSP,
-	catalog.Vita, catalog.GameCube, catalog.N64, catalog.Dreamcast,
+	catalog.Vita, catalog.GameCube, catalog.N64, catalog.Dreamcast, catalog.SNES,
 }
 
 // withoutPlatforms removes every platform's name from a product title before

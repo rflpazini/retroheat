@@ -340,15 +340,15 @@ func TestBarcodesFromNamesTheEdition(t *testing.T) {
 	t.Parallel()
 	games := []catalog.Game{
 		{ID: "silent-hill-2-ps2", Variant: catalog.VariantBlackLabel, Barcodes: []catalog.Barcode{
-			{Code: "083717200253"}, {Code: "083717200505", Variant: catalog.VariantGreatestHits},
+			{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits},
 		}},
-		{ID: "god-hand-ps2", Variant: catalog.VariantNone, Barcodes: []catalog.Barcode{{Code: "4988601003995"}}},
+		{ID: "god-hand-ps2", Variant: catalog.VariantNone, Barcodes: []catalog.Barcode{{Code: "4900000000047"}}},
 	}
 	got := snapshot.BarcodesFrom("2026-10-08", games).Codes
 	want := map[string]snapshot.BarcodeEntry{
-		"0083717200253": {ID: "silent-hill-2-ps2", Variant: catalog.VariantBlackLabel},
-		"0083717200505": {ID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
-		"4988601003995": {ID: "god-hand-ps2"},
+		"0000002000107": {ID: "silent-hill-2-ps2", Variant: catalog.VariantBlackLabel},
+		"0000002000114": {ID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
+		"4900000000047": {ID: "god-hand-ps2"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("BarcodesFrom = %+v, want %+v", got, want)

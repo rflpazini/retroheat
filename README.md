@@ -1,10 +1,10 @@
 # RetroHeat
 
 A daily momentum board for collectible retro games. It tracks a curated list of
-PlayStation 2, PlayStation 3, GameCube, PSP, PS Vita, Nintendo 64, Dreamcast,
-Game Boy, Game Boy Color and Game Boy Advance titles, and ranks them by how
-fast their prices are moving — plus, where a contributor has written one, a
-note explaining *why*.
+PlayStation 2, PlayStation 3, GameCube, PSP, PS Vita, Super Nintendo, Nintendo
+64, Dreamcast, Game Boy, Game Boy Color and Game Boy Advance titles, and ranks
+them by how fast their prices are moving — plus, where a contributor has
+written one, a note explaining *why*.
 
 Every price site worth using either paywalls its movers list, sorts it by dollar
 change so the same expensive games appear every week, or never says what drove a
@@ -198,17 +198,27 @@ only for reference. It works signed out and offline; signed in, a line can
 go straight to the shelf. On an iPhone the on-screen keyboard hides while a
 reader is connected; most readers have a key combination to bring it back.
 
+**The scanner knows nearly every released game.** Besides the catalog, the
+site keeps a game library (built by `cmd/library` from Redump, VGCollect, the
+Media Arts Database and the No-Intro and Redump DATs) that names every retail
+release those sources know, in every region. Its barcodes live only in the
+database, closed to everyone: a signed-in scan asks for one code at a time.
+A library game is found and can go on a shelf; it has no price until
+someone keeps it, and from the next weekly check it is priced like any
+shelf-only game. See "The game library" in `catalog/SCHEMA.md`.
+
 **A box the site does not know yet is looked up once, then known for
 everyone.** Scanned by someone signed in (in Price check or the camera
-scanner), the code joins a lookup queue. The scheduled job (`cmd/scans`, two
-calls per code, at most 120 a run) asks eBay's catalog which product carries
-that barcode and records the answer in `data/scanned.json`: a box of a game
-the catalog has, a game it lacks (added as a shelf-only entry and priced by
-that very barcode), or a code eBay cannot place, with the reason (often a
-platform the site does not track yet). From the next update on, every phone
-scanning that box reads the answer from the site's own files; nobody's scan
-ever calls eBay. `go run ./cmd/scans -codes-file list.csv` looks up a
-downloaded Price check list by hand.
+scanner), the code joins a lookup queue. `cmd/scans` settles it from the
+library when it can, at no call; otherwise it asks eBay's catalog which
+product carries that barcode (two calls per code, at most 120 with each
+scrape and 20 in the half-hourly `lookups` run) and records the answer in
+the database and in `data/scanned.json`: a box of a game the catalog has, a
+game it lacks (added as a shelf-only entry), or a code eBay cannot place,
+with the reason (often a platform the site does not track yet). Within the
+hour, every phone scanning that box finds the answer; nobody's scan ever
+calls eBay. `go run ./cmd/scans -codes-file list.csv` looks up a downloaded
+Price check list by hand.
 
 ## What runs on GitHub Actions
 
@@ -216,6 +226,7 @@ downloaded Price check list by hand.
 | --- | --- | --- |
 | `ci` | push, pull request | Go build, vet, race tests, lint, govulncheck; web typecheck, tests, build; `data-guard` refuses any loss of collected data |
 | `scrape` | cron `23 9,21 * * *`, manual | Prices the catalog, uploads the raw listings to a monthly release, commits changed data (after the same guard), asks `deploy` to run |
+| `lookups` | cron `11,41 * * * *`, manual | Settles queued barcodes from the library's tables or eBay (at most 20 calls), storing eBay's answers in the database; when `data/` changed, rewrites the catalog files without pricing, commits them (after the same guard) and asks `deploy` to run |
 | `deploy` | push to `web/**` or `data/**`, manual | Builds the site and publishes it to Pages |
 | `keepalive` | cron twice weekly | Re-enables scheduled workflows if GitHub disables them after 60 quiet days; pings Supabase so a free project is not paused |
 

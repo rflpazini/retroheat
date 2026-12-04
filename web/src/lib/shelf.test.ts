@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shelfValue, soldSummary, underTarget, type CollectionItem, type SavedGame } from './shelf'
+import { LookupRefused, lookupFailure, shelfValue, soldSummary, underTarget, type CollectionItem, type SavedGame } from './shelf'
 import type { PriceEntry } from './types'
 
 function entry(prices: Partial<Record<'loose' | 'cib' | 'new', number>>, pct7: number | null): PriceEntry {
@@ -224,5 +224,21 @@ describe('a copy of another release than its entry prices', () => {
   it('treats an entry with no region as the NTSC-U release', () => {
     const us: CollectionItem = { ...owned('grand-theft-auto-san-andreas-ps2', 'loose'), region: 'NTSC-U' }
     expect(shelfValue([us], index, 5, regionOf).total_cents).toBe(1200)
+  })
+})
+
+describe('a barcode lookup the database refuses', () => {
+  it('names the three refusals the lookup function raises, and a store without it', () => {
+    expect(lookupFailure({ code: 'P0001', message: 'sign in to look up barcodes' })).toEqual(new LookupRefused('signed-out'))
+    expect(lookupFailure({ code: 'P0001', message: 'barcode lookup limit reached' })).toEqual(new LookupRefused('limit'))
+    expect(lookupFailure({ code: 'P0001', message: 'a barcode is 13 digits' })).toEqual(new LookupRefused('malformed'))
+    const absent = { code: 'PGRST202', message: 'Could not find the function public.lookup_barcode(p_code) in the schema cache' }
+    expect(lookupFailure(absent)).toEqual(new LookupRefused('absent'))
+  })
+
+  it('passes any other failure on as an error, in the words the site uses for one', () => {
+    const e = lookupFailure({ message: 'Failed to fetch' })
+    expect(e).not.toBeInstanceOf(LookupRefused)
+    expect(e.message).toBe('Failed to fetch')
   })
 })

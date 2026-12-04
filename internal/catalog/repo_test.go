@@ -68,6 +68,7 @@ func TestEveryQueryIsPlatformScoped(t *testing.T) {
 		catalog.GameCube:  {"gamecube", "game cube", "gcn"},
 		catalog.PSP:       {"psp"},
 		catalog.Vita:      {"vita"},
+		catalog.SNES:      {"snes", "super nintendo"},
 		catalog.N64:       {"n64", "nintendo 64"},
 		catalog.Dreamcast: {"dreamcast"},
 		catalog.GB:        {"game boy", "gameboy", "gb"},

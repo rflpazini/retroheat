@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ScanBarcode, Flashlight } from 'lucide-react'
 import { useAccount } from '@/lib/account'
-import { formatBarcode, lookupBarcode, normalizeBarcode, type BarcodeHit, type BarcodeIndexFile } from '@/lib/barcode'
-import { DEFAULT_REGION, isRegion, regionFromBarcode } from '@/lib/region'
+import { formatBarcode, normalizeBarcode, type BarcodeHit } from '@/lib/barcode'
+import { copyFacts, findBarcode, nameHit, ownRegion, useGameSource, useGamesMatching, type KnownGame, type Lookup } from '@/lib/library'
 import { dollarSign } from '@/lib/currency'
 import { useWedge } from '@/lib/wedge'
 import { useJson } from '@/lib/data'
@@ -11,15 +11,13 @@ import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
 import { usePriceIndex } from '@/lib/prices'
 import { browserScanDeps, beep, cameraProblem, stopStream, torchOf, type Detector, type ScanDeps } from '@/lib/scanner'
-import { rank } from '@/lib/search'
 import { MAX_PAID_CENTS, type CollectionItem } from '@/lib/shelf'
 import {
   CONDITIONS,
   CONDITION_LABELS,
   EDITION_LABELS,
-  PLATFORM_SHORT,
+  platformShort,
   type CatalogFile,
-  type CatalogGame,
   type Condition,
   type Edition,
   type GameDetail,
@@ -36,9 +34,14 @@ const toggle = (active: boolean) =>
 const AWAY_FRAMES = 3
 
 /** A game to confirm; paired when the person picked it for a code the catalog did not know, or corrected it. */
-type Found = { kind: 'found'; code: string | null; hit: BarcodeHit; game: CatalogGame; paired: boolean }
+type Found = { kind: 'found'; code: string | null; hit: BarcodeHit; game: KnownGame; paired: boolean }
 
-type Phase = { kind: 'scanning' } | { kind: 'typing' } | { kind: 'unknown'; code: string } | Found
+/** A code read and on its way to a name: its file is being fetched. */
+type Looking = { kind: 'looking'; code: string }
+
+/** A code to pair by hand; at the day's lookup limit, one nobody could look up. */
+type Unpaired = { kind: 'unknown'; code: string; limit?: boolean }
+type Phase = { kind: 'scanning' } | { kind: 'typing' } | Looking | Unpaired | Found
 
 type Camera = { kind: 'starting' } | { kind: 'live' } | { kind: 'problem'; text: string }
 
@@ -66,12 +69,23 @@ interface TakenOut {
   sale: { cents: number | null } | null
 }
 
-/** A box sent to the counter: its title, or null for a code the catalog does not know yet. */
+/** A box sent to the counter, named once its lookup answers. */
 interface Counted {
   key: string
   code: string
+  state: 'looking' | 'found' | Exclude<Lookup['kind'], 'hit'>
   title: string | null
+  /** Named by the library and priced by nobody yet. */
+  library?: boolean
 }
+
+const NO_PRICE_YET = 'No price yet: pricing starts with the next weekly check once it is on a shelf.'
+
+/** Why a box could not be named, when nobody could say whether it is known. */
+const UNANSWERED = {
+  failed: 'The barcode lookup could not be reached, so this box cannot be matched yet. Scan it again when you have a signal.',
+  'signed-out': 'Your session has run out, so this box cannot be looked up. Sign in again to go on scanning.',
+} as const
 
 /**
  * The scanner: point the phone at the barcode on the back of a box, confirm
@@ -100,12 +114,12 @@ export function ScanDialog({
 }) {
   const account = useAccount()
   const { requestLookup } = account
+  const library = useGameSource()
+  // Read when a lookup starts: the person the window was opened for, signed in or not by then.
+  const accountRef = useRef(account)
+  accountRef.current = account
   const catalog = useJson<CatalogFile>('catalog.json')
-  // Until the collector has written barcodes, the file is missing; that is
-  // an index with nothing in it, not a failure.
-  const indexFile = useJson<BarcodeIndexFile>('barcodes.json')
   const { index: prices } = usePriceIndex()
-  const index = indexFile.status === 'ready' ? indexFile.data : null
 
   const [phase, setPhase] = useState<Phase>({ kind: 'scanning' })
   const [camera, setCamera] = useState<Camera>({ kind: 'starting' })
@@ -130,13 +144,19 @@ export function ScanDialog({
   // The last code handled stays ignored until the box has left the frame,
   // or the same box would be read again the moment the camera resumes.
   const handled = useRef<{ code: string; away: number } | null>(null)
-  // The step on screen now, for a write that comes back after the person moved on.
-  const phaseRef = useRef(phase)
+  // The step on screen now, for a write or a lookup that comes back after the person moved on.
+  const phaseRef = useRef<Phase>(phase)
   phaseRef.current = phase
+  // Read when a lookup starts; a pairing that arrived late counts.
+  const pairsRef = useRef(pairs)
+  pairsRef.current = pairs
+  const countSeq = useRef(0)
 
   const games = useMemo(() => (catalog.status === 'ready' ? catalog.data.games : []), [catalog])
   const byId = useMemo(() => new Map(games.map((g) => [g.id, g])), [games])
-  const settled = catalog.status !== 'loading' && indexFile.status !== 'loading' && pairs !== null
+  // The codes themselves are fetched a file at a time as boxes are read, so
+  // only the catalog and the pairings are waited for.
+  const settled = catalog.status !== 'loading' && pairs !== null
 
   // Once per opening. A slow store must not hold the camera up: after a few
   // seconds scanning starts on the catalog alone, and the pairings join when
@@ -221,38 +241,62 @@ export function ScanDialog({
     }
   }, [])
 
-  // A code becomes a step, or, when the lists it is matched against did not
-  // load, a notice and no step: a known box offered for pairing by hand
-  // because the catalog was missing would be paired wrong. Says whether it
-  // moved on. A missing barcodes.json (404) is an empty index, not a failure.
+  // A code becomes a step, or, when nobody could say what it is, a notice
+  // and no step: a known box offered for pairing by hand because the lookup
+  // was out of reach would be paired wrong. At the day's lookup limit the
+  // person may still pair it, since a pairing is their own record and asks
+  // nobody; it is not queued, as nobody knows it is unknown. The step is "looking" until the
+  // lookup answers; an answer for a step the person has left is dropped.
+  // Says whether it moved on, which stops the camera's loop.
   const resolve = useCallback(
     (code: string): boolean => {
       handled.current = { code, away: 0 }
+      const find = () => {
+        const { status, lookupBarcode } = accountRef.current
+        return findBarcode(code, pairsRef.current ?? new Map(), status === 'signed-in' ? lookupBarcode : null)
+      }
       if (onCode) {
         // The counter prices it and asks about it; this only shows it went.
         onCode(code)
-        const hit = lookupBarcode(code, index, pairs ?? new Map())
-        const title = (hit && byId.get(hit.id)?.title) ?? null
-        setCounted((list) => [{ key: `${code}-${list.length}`, code, title }, ...list])
+        const key = `${code}-${++countSeq.current}`
+        setCounted((list) => [{ key, code, state: 'looking', title: null }, ...list])
+        void (async () => {
+          const found = await find()
+          const game = found.kind === 'hit' ? await nameHit(found.hit, byId, library) : null
+          const named: Partial<Counted> = game ? { state: 'found', title: game.title, library: game.library } : { state: found.kind === 'hit' ? 'unknown' : found.kind }
+          setCounted((list) => list.map((c) => (c.key === key ? { ...c, ...named } : c)))
+        })()
         return false
       }
       if (byId.size === 0) {
         setNotice('The game list did not load, so this box cannot be matched yet. Reload when you have a signal.')
         return false
       }
-      if (indexFile.status === 'error' && indexFile.error !== '404') {
-        setNotice('The barcode list did not load, so this box cannot be matched yet. Reload when you have a signal.')
-        return false
-      }
       setNotice(null)
-      const hit = lookupBarcode(code, index, pairs ?? new Map())
-      const game = hit ? byId.get(hit.id) : undefined
-      setPhase(hit && game ? { kind: 'found', code, hit, game, paired: false } : { kind: 'unknown', code })
-      // An unknown box is queued for the scheduled lookup, so it scans by itself next time, for everyone.
-      if (!hit) void requestLookup(code)
+      const step: Looking = { kind: 'looking', code }
+      setPhase(step)
+      // At once, not at the next render: an answer already known arrives before then.
+      phaseRef.current = step
+      void (async () => {
+        const found = await find()
+        const game = found.kind === 'hit' ? await nameHit(found.hit, byId, library) : null
+        if (phaseRef.current !== step) return
+        if (found.kind === 'limit') {
+          setPhase({ kind: 'unknown', code, limit: true })
+          return
+        }
+        if (found.kind === 'failed' || found.kind === 'signed-out') {
+          setNotice(UNANSWERED[found.kind])
+          setPhase({ kind: 'scanning' })
+          return
+        }
+        setPhase(found.kind === 'hit' && game ? { kind: 'found', code, hit: found.hit, game, paired: false } : { kind: 'unknown', code })
+        // An unknown box is queued for the scheduled lookup, so it scans by itself next time for anyone signed in.
+        if (found.kind === 'unknown') void requestLookup(code)
+      })()
       return true
     },
-    [index, indexFile, pairs, byId, requestLookup, onCode],
+    [byId, requestLookup, onCode, library],
   )
   // A barcode reader in keyboard mode works while the camera is open too.
   useWedge(
@@ -267,8 +311,12 @@ export function ScanDialog({
   // once two looks in a row agree, which is how a smudge is told from a read.
   const reader = detector === 'failed' ? null : detector
   const scanning = phase.kind === 'scanning' && camera.kind === 'live' && reader !== null && settled
+  // Keyed on the scanning step itself, not only on whether there is one: a
+  // lookup that answers before the "looking" step was ever drawn leaves a new
+  // scanning step behind, and the loop, which stopped on the read, must start again.
+  const scanStep = scanning ? phase : null
   useEffect(() => {
-    if (!scanning || !reader) return
+    if (!scanStep || !reader) return
     let live = true
     let timer: ReturnType<typeof setTimeout>
     let previous: string | null = null
@@ -307,7 +355,7 @@ export function ScanDialog({
       live = false
       clearTimeout(timer)
     }
-  }, [scanning, reader, deps.interval])
+  }, [scanStep, reader, deps.interval])
 
   const backToScanning = useCallback(() => {
     setPhase({ kind: 'scanning' })
@@ -353,15 +401,15 @@ export function ScanDialog({
 
   async function add(step: Found, condition: Condition, paid: number | null) {
     const { game, hit, code } = step
-    // A Japanese box paired with an entry that prices another release is a
-    // copy of the Japanese one; only a JAN settles a region by itself.
-    const jan = regionFromBarcode(code)
-    const region = jan && jan !== (isRegion(game.region) ? game.region : DEFAULT_REGION) ? jan : null
+    // A box of another release than the game's own is a copy of that release:
+    // the database says which, or a JAN does by itself.
+    const { region, serial } = copyFacts(code, hit.box, ownRegion(game))
     const row = await account.addCopy(game.id, condition, {
       paid_cents: paid,
       edition: hit.variant,
       barcode: code,
       region,
+      serial,
       quiet: true,
     })
     if (!row) {
@@ -547,6 +595,7 @@ export function ScanDialog({
           {phase.kind === 'unknown' && (
             <Pair
               code={phase.code}
+              limit={phase.limit}
               games={games}
               onPick={(game) => setPhase({ kind: 'found', code: phase.code, hit: { id: game.id, variant: null }, game, paired: true })}
               onSkip={backToScanning}
@@ -554,6 +603,19 @@ export function ScanDialog({
           )}
 
           {phase.kind === 'typing' && <TypeNumber onCode={(code) => void resolve(code)} onCancel={backToScanning} />}
+
+          {phase.kind === 'looking' && (
+            <div className="space-y-3">
+              <p className="text-xs" role="status">
+                Looking up <span className="tabular font-semibold">{formatBarcode(phase.code)}</span>…
+              </p>
+              <div className="flex justify-end">
+                <button type="button" className={macButton} onClick={backToScanning}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {phase.kind === 'scanning' && (
             <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
@@ -612,11 +674,24 @@ export function ScanDialog({
                 {counted.map((c) => (
                   <li key={c.key} className="py-1.5 text-xs">
                     {c.title ? (
-                      <span className="font-semibold">{c.title}</span>
+                      <>
+                        <span className="font-semibold">{c.title}</span>
+                        {c.library && <span className="eyebrow ml-2">no price yet</span>}
+                      </>
                     ) : (
                       <>
                         <span className="tabular font-semibold">{formatBarcode(c.code)}</span>
-                        <span className="eyebrow ml-2">not in the catalog yet · pick the game on the counter</span>
+                        <span className="eyebrow ml-2">
+                          {c.state === 'looking'
+                            ? 'looking up…'
+                            : c.state === 'failed'
+                              ? 'could not be looked up · pick the game on the counter'
+                              : c.state === 'signed-out'
+                                ? 'sign in to identify it · or pick the game on the counter'
+                                : c.state === 'limit'
+                                  ? 'lookups are used up for today · pick the game on the counter'
+                                  : 'not in the catalog yet · pick the game on the counter'}
+                        </span>
                       </>
                     )}
                   </li>
@@ -712,7 +787,7 @@ function BoxHeading({
   note,
   children,
 }: {
-  game: CatalogGame
+  game: KnownGame
   hit: BarcodeHit
   code: string | null
   note?: React.ReactNode
@@ -732,8 +807,10 @@ function BoxHeading({
         <div>
           <p className="pixel text-[0.6rem] leading-relaxed">{game.title}</p>
           <p className="eyebrow mt-1">
-            {PLATFORM_SHORT[game.platform]}
+            {platformShort(game.platform)}
             {hit.variant && ` · ${EDITION_LABELS[hit.variant]}`}
+            {hit.box?.region && ` · ${hit.box.region}`}
+            {hit.box?.serial && ` · ${hit.box.serial}`}
             {code && ` · ${formatBarcode(code)}`}
           </p>
           {facts && <p className="mt-1 text-[0.65rem] text-[var(--muted-foreground)]">{facts}</p>}
@@ -756,7 +833,7 @@ function Confirm({
   onSkip,
   onWrongGame,
 }: {
-  game: CatalogGame
+  game: KnownGame
   hit: BarcodeHit
   code: string | null
   held: Condition[]
@@ -775,8 +852,9 @@ function Confirm({
   const pending = useRef(false)
   const addRef = useRef<HTMLButtonElement>(null)
   // The about is in the game's own file, not the catalog: it comes when it
-  // comes, and a box offline or without one adds just the same.
-  const detail = useJson<GameDetail>(`games/${game.id}.json`)
+  // comes, and a box offline or without one adds just the same. A library
+  // game has no file of its own.
+  const detail = useJson<GameDetail>(game.library ? null : `games/${game.id}.json`)
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => addRef.current?.focus())
@@ -853,11 +931,14 @@ function Confirm({
               />
             </span>
           </label>
-          <p className="eyebrow flex items-center gap-1.5 pb-2">
-            <span className="size-2 border border-[var(--border)]" style={{ background: conditionColor(condition) }} aria-hidden />
-            {price === null ? 'no price at this condition' : `asking ${moneyExact(price)} today`}
-          </p>
+          {!game.library && (
+            <p className="eyebrow flex items-center gap-1.5 pb-2">
+              <span className="size-2 border border-[var(--border)]" style={{ background: conditionColor(condition) }} aria-hidden />
+              {price === null ? 'no price at this condition' : `asking ${moneyExact(price)} today`}
+            </p>
+          )}
         </div>
+        {game.library && <p className="text-[0.65rem] text-[var(--muted-foreground)]">{NO_PRICE_YET}</p>}
       </BoxHeading>
 
       <GameAbout info={detail.status === 'ready' ? detail.data.info : undefined} compact className="text-xs leading-relaxed" />
@@ -888,7 +969,7 @@ function Confirm({
 }
 
 /** What tells two copies of one game apart: shape, printing, release and what was paid. */
-function copyLine(copy: ShelfCopy, game: CatalogGame): string {
+function copyLine(copy: ShelfCopy, game: KnownGame): string {
   return [
     CONDITION_LABELS[copy.condition],
     copy.edition ? EDITION_LABELS[copy.edition] : null,
@@ -917,7 +998,7 @@ function TakeOut({
   onWrongGame,
   onScan,
 }: {
-  game: CatalogGame
+  game: KnownGame
   hit: BarcodeHit
   code: string | null
   copies: ShelfCopy[]
@@ -1101,21 +1182,29 @@ function TakeOut({
   )
 }
 
-/** A code nobody has paired yet: find the game by title, and the pairing is remembered for next time. */
+/**
+ * A code nobody has paired yet: find the game by title, and the pairing is
+ * remembered for next time. Any released game can be picked: the catalog
+ * answers at once, and every other released game joins as the database
+ * finds it.
+ */
 function Pair({
   code,
+  limit = false,
   games,
   onPick,
   onSkip,
 }: {
   code: string
-  games: CatalogGame[]
-  onPick: (game: CatalogGame) => void
+  /** Looked up as many barcodes as a day allows, so nobody could name it. */
+  limit?: boolean
+  games: KnownGame[]
+  onPick: (game: KnownGame) => void
   onSkip: () => void
 }) {
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  const hits = useMemo(() => (query.trim() ? rank(query, games, 6) : []), [query, games])
+  const { hits, searching } = useGamesMatching(query, games)
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => inputRef.current?.focus())
@@ -1127,8 +1216,17 @@ function Pair({
       <div>
         <p className="pixel text-[0.6rem] leading-relaxed">Which game is this?</p>
         <p className="mt-1 text-xs">
-          RetroHeat does not know <span className="tabular font-semibold">{formatBarcode(code)}</span> yet. Find the game, and the next scan
-          of this box will know it.
+          {limit ? (
+            <>
+              You have looked up as many barcodes as a day allows, so <span className="tabular font-semibold">{formatBarcode(code)}</span>{' '}
+              cannot be looked up until tomorrow. Find the game yourself, and the next scan of this box will know it.
+            </>
+          ) : (
+            <>
+              RetroHeat does not know <span className="tabular font-semibold">{formatBarcode(code)}</span> yet. Find the game, and the next
+              scan of this box will know it.
+            </>
+          )}
         </p>
       </div>
       <input
@@ -1143,7 +1241,7 @@ function Pair({
       />
       {hits.length > 0 && (
         <ul className="divide-y divide-dotted divide-[var(--input)]" aria-label="Matching games">
-          {hits.map(({ item: g }) => (
+          {hits.map((g) => (
             <li key={g.id}>
               <button
                 type="button"
@@ -1151,13 +1249,18 @@ function Pair({
                 onClick={() => onPick(g)}
               >
                 <span className="font-semibold">{g.title}</span>
-                <span className="eyebrow">{PLATFORM_SHORT[g.platform]}</span>
+                <span className="eyebrow shrink-0">
+                  {platformShort(g.platform)}
+                  {g.library && ' · no price yet'}
+                </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {query.trim() && hits.length === 0 && <p className="eyebrow">No tracked game matches “{query}”.</p>}
+      {query.trim() && hits.length === 0 && (
+        <p className="eyebrow">{searching ? 'Looking through every released game…' : `No game matches “${query}”.`}</p>
+      )}
       <div className="flex justify-end pt-1">
         <button type="button" className={macButton} onClick={onSkip}>
           Skip
@@ -1202,7 +1305,7 @@ function TypeNumber({ onCode, onCancel }: { onCode: (code: string) => void; onCa
             setText(e.target.value)
             setProblem(null)
           }}
-          placeholder="0 83717 20025 3"
+          placeholder="0 00001 00001 6"
           autoComplete="off"
           className={`${macField} tabular w-full`}
         />

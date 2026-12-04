@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/lib/account'
 import { formatBarcode } from '@/lib/barcode'
 import { useJson } from '@/lib/data'
+import { useLibraryGame } from '@/lib/library'
 import { parseDay, today } from '@/lib/day'
 import { takeReturnFocus } from '@/lib/focus'
 import { conditionColor, moneyExact, parseMoney } from '@/lib/format'
@@ -40,6 +41,8 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
   const account = useAccount()
   const copy = account.collection.status === 'ready' ? account.collection.data.get(copyId) : undefined
   const detail = useJson<GameDetail>(copy ? `games/${copy.game_id}.json` : null)
+  // A library game has no file of its own; the library names it, and says its region.
+  const library = useLibraryGame(copy && detail.status === 'error' ? copy.game_id : null)
   const firstRef = useRef<HTMLButtonElement>(null)
   const restoreRef = useRef<Element | null>(null)
 
@@ -70,7 +73,7 @@ export function CopyInfoDialog({ copyId, sell, onClose }: { copyId: string; sell
   }, [onClose])
 
   if (!copy) return null
-  const game = detail.status === 'ready' ? detail.data : null
+  const game = detail.status === 'ready' ? detail.data : library.game
   const title = game?.title ?? copy.game_id
   const editions = copy.edition !== undefined
   // A store from before 0007 has no region or serial; neither is offered there.

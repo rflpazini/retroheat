@@ -2,9 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { Loadable } from '@/lib/data'
 import {
+  LookupRefused,
   onShelf,
   type AuthUser,
   type BarcodePair,
+  type CodeRow,
   type CollectionItem,
   type CopyPatch,
   type NewCopy,
@@ -95,6 +97,12 @@ export interface Account {
   /** Remembers which game a barcode belongs to; says on the status strip when it could not. */
   saveBarcodePair: (code: string, gameId: string) => Promise<void>
   /**
+   * The game and box the database knows a scanned code as, null when it has
+   * no such code. Signed in only; throws LookupRefused (signed out, the day's
+   * limit, a store without 0009) or an Error when it could not ask.
+   */
+  lookupBarcode: (code: string) => Promise<CodeRow | null>
+  /**
    * Queues an unknown barcode for the scheduled lookup; true when queued.
    * Quiet on failure: a store without migration 0008 still scans.
    */
@@ -158,6 +166,7 @@ const disabled: Account = {
   closeScan: () => {},
   barcodePairs: async () => [],
   saveBarcodePair: noop,
+  lookupBarcode: () => Promise.reject(new LookupRefused('signed-out')),
   requestLookup: async () => false,
   offline: null,
   error: null,
@@ -416,6 +425,11 @@ function AccountState({
   // callback, which the SDK documents as a deadlock. When the fetch fails
   // and this device kept a copy, the copy is shown and marked as such.
   const userId = user?.id ?? null
+  // Barcode answers are the asker's: another person starts from none.
+  const codeAnswers = useRef(new Map<string, Promise<CodeRow | null>>())
+  useEffect(() => {
+    codeAnswers.current = new Map()
+  }, [userId])
   const mirrorable = useRef(false)
   useEffect(() => {
     const b = ref.current
@@ -764,6 +778,29 @@ function AccountState({
       return []
     }
   }, [ensure])
+  // A code asked twice (a burst from a reader, a box scanned again) costs
+  // one lookup of the day's allowance: an answer is kept for the person who
+  // asked, and a lookup in flight is joined. A code the database did not know
+  // is asked again next time, since the scheduled job may have placed it
+  // since, and a failure is never kept.
+  const lookupBarcode = useCallback(
+    (code: string): Promise<CodeRow | null> => {
+      if (statusRef.current !== 'signed-in') return Promise.reject(new LookupRefused('signed-out'))
+      const answers = codeAnswers.current
+      const known = answers.get(code)
+      if (known) return known
+      const asked = ensure().then((b) => b.lookupBarcode(code))
+      answers.set(code, asked)
+      asked.then(
+        (row) => {
+          if (!row) answers.delete(code)
+        },
+        () => answers.delete(code),
+      )
+      return asked
+    },
+    [ensure],
+  )
   const requestLookup = useCallback(
     async (code: string): Promise<boolean> => {
       if (statusRef.current !== 'signed-in') return false
@@ -847,6 +884,7 @@ function AccountState({
       closeScan,
       barcodePairs,
       saveBarcodePair,
+      lookupBarcode,
       requestLookup,
       offline,
       error,
@@ -886,6 +924,7 @@ function AccountState({
     closeScan,
     barcodePairs,
     saveBarcodePair,
+    lookupBarcode,
     requestLookup,
     offline,
     error,

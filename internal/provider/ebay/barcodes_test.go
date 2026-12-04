@@ -28,8 +28,8 @@ const silentHillSearch = `{"total": 9, "itemSummaries": [
  {"itemId": "v1|9|0", "title": "Silent Hill 2 PS2 manual only", "epid": "5611", "price": {"value": "15.00", "currency": "USD"}}
 ]}`
 
-const blackLabelItem = `{"itemId": "v1|1|0", "epid": "5611", "gtin": "0083717200253",
- "product": {"title": "Silent Hill 2 (PlayStation 2, 2001)", "gtins": ["0083717200253"]}}`
+const blackLabelItem = `{"itemId": "v1|1|0", "epid": "5611", "gtin": "0000002000107",
+ "product": {"title": "Silent Hill 2 (PlayStation 2, 2001)", "gtins": ["0000002000107"]}}`
 
 func harvestServer(t *testing.T, routes map[string]string) (*ebay.Client, *[]string) {
 	t.Helper()
@@ -94,7 +94,7 @@ func TestProductReadsTheCodesOffTheItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ebay.Product{EPID: "5611", Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0083717200253"}}
+	want := ebay.Product{EPID: "5611", Title: "Silent Hill 2 (PlayStation 2, 2001)", GTINs: []string{"0000002000107"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Product = %+v, want %+v", got, want)
 	}
@@ -105,7 +105,7 @@ func TestProductReadsTheCodesOffTheItem(t *testing.T) {
 
 func TestJudgeProduct(t *testing.T) {
 	t.Parallel()
-	codes := []string{"0083717200253"}
+	codes := []string{"0000002000107"}
 	reprint := ebay.ReprintSearches(silentHill)[0]
 	cases := []struct {
 		name    string
@@ -141,6 +141,15 @@ func TestJudgeProduct(t *testing.T) {
 		{"another N64 game sharing a word",
 			catalog.Game{ID: "mario-kart-64-n64", Title: "Mario Kart 64", Platform: catalog.N64, Ebay: catalog.EbayHints{Query: "x"}},
 			"Mario Party (Nintendo 64, 1999)", "", false},
+		{"a Super Nintendo game",
+			catalog.Game{ID: "super-metroid-snes", Title: "Super Metroid", Platform: catalog.SNES, Ebay: catalog.EbayHints{Query: "x"}},
+			"Super Metroid (Super Nintendo, 1994)", catalog.VariantNone, true},
+		{"Super from Super Nintendo",
+			catalog.Game{ID: "kirby-super-star-snes", Title: "Kirby Super Star", Platform: catalog.SNES, Ebay: catalog.EbayHints{Query: "x"}},
+			"Kirby's Dream Course (Super Nintendo, 1995)", "", false},
+		{"a Nintendo 64 product for a Super Nintendo entry",
+			catalog.Game{ID: "super-mario-world-snes", Title: "Super Mario World", Platform: catalog.SNES, Ebay: catalog.EbayHints{Query: "x"}},
+			"Super Mario World (Nintendo 64, 1996)", "", false},
 		{"Platinum in the game's own name is not a reprint",
 			catalog.Game{ID: "pokemon-platinum-gba", Title: "Pokemon Platinum", Platform: catalog.GBA, Ebay: catalog.EbayHints{Query: "x"}},
 			"Pokemon Platinum (Nintendo Game Boy Advance)", catalog.VariantNone, true},
@@ -181,14 +190,14 @@ func TestReprintSearchesLookForEachExcludedReprint(t *testing.T) {
 func TestKeptForCodeJudgesListingsFoundByCode(t *testing.T) {
 	t.Parallel()
 	c, calls := harvestServer(t, map[string]string{"/buy/browse/v1/item_summary/search": silentHillSearch})
-	kept, total, err := c.KeptForCode(context.Background(), silentHill, "083717200253")
+	kept, total, err := c.KeptForCode(context.Background(), silentHill, "000002000107")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if kept != 4 || total != 9 {
 		t.Errorf("KeptForCode = %d of %d, want 4 of 9", kept, total)
 	}
-	if q := (*calls)[0]; !strings.Contains(q, "gtin=083717200253") || strings.Contains(q, "q=") {
+	if q := (*calls)[0]; !strings.Contains(q, "gtin=000002000107") || strings.Contains(q, "q=") {
 		t.Errorf("search = %s, want a code search with no keywords (Browse refuses both)", q)
 	}
 }
