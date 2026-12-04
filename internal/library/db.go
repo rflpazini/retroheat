@@ -70,3 +70,11 @@ type CodeRow struct {
 	Source    string           `json:"source"`
 	UpdatedAt string           `json:"updated_at"`
 }
+
+// MissRow is a barcode_misses row: a code eBay could not place, the day the
+// scan job asked, and why, so the job waits before spending calls on it again.
+type MissRow struct {
+	Code    string  `json:"code"`
+	Checked string  `json:"checked"`
+	Reason  *string `json:"reason"`
+}

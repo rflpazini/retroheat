@@ -129,6 +129,68 @@ func TestWriteTrendingUsesNamedBoards(t *testing.T) {
 	}
 }
 
+// A board and meta.json read back as written; before the first run they read
+// as empty, and a damaged file is an error rather than an empty start.
+func TestTrendingAndMetaReadBackAndStartEmpty(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if got, err := snapshot.ReadTrending(dir, "all"); err != nil || got.Board != "all" || len(got.Entries) != 0 {
+		t.Errorf("a board never written = %+v, %v", got, err)
+	}
+	if got, err := snapshot.ReadMeta(dir); err != nil || got.GeneratedAt != "" {
+		t.Errorf("meta never written = %+v, %v", got, err)
+	}
+	board := snapshot.Trending{Board: "ps2", AsOf: "2026-09-01", Entries: []trending.Entry{{ID: "god-hand-ps2", Score: 3.5}}}
+	if err := snapshot.WriteTrending(dir, board); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := snapshot.ReadTrending(dir, "ps2"); err != nil || len(got.Entries) != 1 || got.Entries[0].ID != "god-hand-ps2" {
+		t.Errorf("board read back = %+v, %v", got, err)
+	}
+	if err := snapshot.WriteMeta(dir, snapshot.Meta{GeneratedAt: "2026-09-01T09:23:41Z", SeriesVersion: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := snapshot.ReadMeta(dir); err != nil || got.SeriesVersion != 4 {
+		t.Errorf("meta read back = %+v, %v", got, err)
+	}
+
+	for path, read := range map[string]func() error{
+		filepath.Join(dir, "trending", "ps2.json"): func() error { _, err := snapshot.ReadTrending(dir, "ps2"); return err },
+		filepath.Join(dir, "meta.json"):            func() error { _, err := snapshot.ReadMeta(dir); return err },
+	} {
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if read() == nil {
+			t.Errorf("a damaged %s read as fine", filepath.Base(path))
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if read() == nil {
+			t.Errorf("an unreadable %s read as fine", filepath.Base(path))
+		}
+	}
+}
+
+// A file that cannot be written is an error, not a silent skip.
+func TestWritesFailWhereTheDirectoryCannotBe(t *testing.T) {
+	t.Parallel()
+	notADir := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(notADir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.WriteCatalog(notADir, snapshot.Catalog{}); err == nil {
+		t.Error("WriteCatalog wrote under a file")
+	}
+	if err := snapshot.WriteBarcodes(notADir, "2026-09-01"); err == nil {
+		t.Error("WriteBarcodes wrote under a file")
+	}
+}
+
 func TestWriteMetaAndCatalog(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -335,35 +397,13 @@ func TestGameFileRoundTripsShelfCounts(t *testing.T) {
 	}
 }
 
-// A code without a variant of its own was printed on the entry's edition.
-func TestBarcodesFromNamesTheEdition(t *testing.T) {
-	t.Parallel()
-	games := []catalog.Game{
-		{ID: "silent-hill-2-ps2", Variant: catalog.VariantBlackLabel, Barcodes: []catalog.Barcode{
-			{Code: "000002000107"}, {Code: "000002000114", Variant: catalog.VariantGreatestHits},
-		}},
-		{ID: "god-hand-ps2", Variant: catalog.VariantNone, Barcodes: []catalog.Barcode{{Code: "4900000000047"}}},
-	}
-	got := snapshot.BarcodesFrom("2026-10-08", games).Codes
-	want := map[string]snapshot.BarcodeEntry{
-		"0000002000107": {ID: "silent-hill-2-ps2", Variant: catalog.VariantBlackLabel},
-		"0000002000114": {ID: "silent-hill-2-ps2", Variant: catalog.VariantGreatestHits},
-		"4900000000047": {ID: "god-hand-ps2"},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("BarcodesFrom = %+v, want %+v", got, want)
-	}
-	for code, e := range want {
-		if got[code] != e {
-			t.Errorf("BarcodesFrom[%s] = %+v, want %+v", code, got[code], e)
-		}
-	}
-}
-
+// barcodes.json names no code: barcodes live only in the database. It is
+// still written, empty, so a site built before the move finds every code
+// unknown instead of failing to load the file.
 func TestWriteBarcodesWritesAnEmptyIndex(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if err := snapshot.WriteBarcodes(dir, snapshot.Barcodes{AsOf: "2026-10-08"}); err != nil {
+	if err := snapshot.WriteBarcodes(dir, "2026-10-08"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "barcodes.json"))

@@ -212,12 +212,14 @@ everyone.** Scanned by someone signed in (in Price check or the camera
 scanner), the code joins a lookup queue. `cmd/scans` settles it from the
 library when it can, at no call; otherwise it asks eBay's catalog which
 product carries that barcode (two calls per code, at most 120 with each
-scrape and 20 in the half-hourly `lookups` run) and records the answer in
-the database and in `data/scanned.json`: a box of a game the catalog has, a
-game it lacks (added as a shelf-only entry), or a code eBay cannot place,
-with the reason (often a platform the site does not track yet). Within the
-hour, every phone scanning that box finds the answer; nobody's scan ever
-calls eBay. `go run ./cmd/scans -codes-file list.csv` looks up a downloaded
+scrape and 20 in the half-hourly `lookups` run) and keeps the answer in the
+database: a box of a game the catalog has, a game it lacks (also added to
+`data/scanned.json`, without its code, as a shelf-only entry), or a code eBay
+cannot place, with the reason (often a platform the site does not track
+yet), asked about again after 30 days. Within the hour, every phone scanning
+that box finds the answer; nobody's scan ever calls eBay, and no file the
+site serves lists a barcode (`data/barcodes.json` stays, empty, for sites
+built before the move). `go run ./cmd/scans -codes-file list.csv` looks up a downloaded
 Price check list by hand.
 
 ## What runs on GitHub Actions
@@ -226,7 +228,7 @@ Price check list by hand.
 | --- | --- | --- |
 | `ci` | push, pull request | Go build, vet, race tests, lint, govulncheck; web typecheck, tests, build; `data-guard` refuses any loss of collected data |
 | `scrape` | cron `23 9,21 * * *`, manual | Prices the catalog, uploads the raw listings to a monthly release, commits changed data (after the same guard), asks `deploy` to run |
-| `lookups` | cron `11,41 * * * *`, manual | Settles queued barcodes from the library's tables or eBay (at most 20 calls), storing eBay's answers in the database; when `data/` changed, rewrites the catalog files without pricing, commits them (after the same guard) and asks `deploy` to run |
+| `lookups` | cron `11,41 * * * *`, manual | Settles queued barcodes from the library's tables or eBay (at most 20 calls), storing every answer in the database; when eBay found a game the catalog lacks (`data/scanned.json`), rewrites the catalog files without pricing, commits them (after the same guard) and asks `deploy` to run |
 | `deploy` | push to `web/**` or `data/**`, manual | Builds the site and publishes it to Pages |
 | `keepalive` | cron twice weekly | Re-enables scheduled workflows if GitHub disables them after 60 quiet days; pings Supabase so a free project is not paused |
 

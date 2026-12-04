@@ -116,34 +116,19 @@ func (c *Client) Quotes(ctx context.Context, g catalog.Game) ([]provider.Quote, 
 
 // Listings runs the game's search and returns every result as the pipeline
 // archives it: id, title, price in cents and currency, nothing judged yet.
-//
-// An entry found by its barcode (ebay.gtin) is searched by that code: the
-// listings attached to the very product on its box, which no keyword search
-// can match as tightly. Its keyword query is the wider search.
+// It never searches by barcode: the archive is published, and barcodes live
+// only in the database.
 func (c *Client) Listings(ctx context.Context, g catalog.Game) (provider.Sample, error) {
-	if g.Ebay.GTIN != "" {
-		items, err := c.searchGTIN(ctx, g.Ebay.GTIN)
-		if err != nil {
-			return provider.Sample{}, err
-		}
-		return sampleOf("gtin:"+g.Ebay.GTIN, items), nil
-	}
 	return c.sample(ctx, BuildQuery(g))
 }
 
 // HasWideSearch and WideListings satisfy provider.WideningProvider with the
-// WideQuery search, or for an entry searched by barcode, its keyword query.
+// WideQuery search.
 func (c *Client) HasWideSearch(g catalog.Game) bool {
-	if g.Ebay.GTIN != "" {
-		return BuildQuery(g) != ""
-	}
 	return WideQuery(g) != ""
 }
 
 func (c *Client) WideListings(ctx context.Context, g catalog.Game) (provider.Sample, error) {
-	if g.Ebay.GTIN != "" {
-		return c.sample(ctx, BuildQuery(g))
-	}
 	q := WideQuery(g)
 	if q == "" {
 		return provider.Sample{}, fmt.Errorf("%s: no wider search than %q", g.ID, BuildQuery(g))
@@ -305,12 +290,6 @@ func judge(l provider.Listing, g catalog.Game, media classify.Media) verdict {
 
 func (c *Client) search(ctx context.Context, query string) ([]itemSummary, error) {
 	return c.searchWith(ctx, url.Values{"q": {query}})
-}
-
-// searchGTIN finds the listings attached to the eBay product that carries a
-// barcode: the same filters and page as a keyword search, matched by code.
-func (c *Client) searchGTIN(ctx context.Context, gtin string) ([]itemSummary, error) {
-	return c.searchWith(ctx, url.Values{"gtin": {gtin}})
 }
 
 func (c *Client) searchWith(ctx context.Context, params url.Values) ([]itemSummary, error) {

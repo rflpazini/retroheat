@@ -5,6 +5,12 @@
 // range is the one deliberate way past it, and only when both sides are
 // revisions: the scrape job, which checks its own output before committing,
 // never resets on purpose.
+//
+// Before any comparison, the newer side's barcodes.json and scanned.json must
+// list no barcode: barcodes live only in the database, and nothing lets one
+// through. -codes-at moves that check to another revision; CI names a pull
+// request's merge result, so the question is whether merging it would put a
+// code in data/, not whether the branch was cut before codes left it.
 package main
 
 import (
@@ -16,6 +22,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -33,6 +40,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		afterDir = fs.String("after-dir", "", "directory holding the new data; alternative to -after")
 		repo     = fs.String("repo", ".", "repository root")
 		dataPath = fs.String("data", "data", "data directory, relative to the repository root")
+		codesAt  = fs.String("codes-at", "", "git revision whose data must list no barcode, such as a pull request's merge result (default: the newer side)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -40,6 +48,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *before == "" || (*after == "") == (*afterDir == "") {
 		fmt.Fprintln(stderr, "usage: dataguard -before <rev> (-after <rev> | -after-dir <dir>)")
 		return 2
+	}
+	// Barcodes live only in the database: the newer side (or -codes-at) lists
+	// none, whatever the comparison would say, and no trailer lets one through.
+	codesRev, codesDir := *after, *afterDir
+	if *codesAt != "" {
+		codesRev, codesDir = *codesAt, ""
+	}
+	listed, err := publishedCodes(*repo, codesRev, codesDir, *dataPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "dataguard:", err)
+		return 2
+	}
+	if len(listed) > 0 {
+		for _, v := range listed {
+			fmt.Fprintf(stdout, "  %s/%s\n", *dataPath, v)
+		}
+		fmt.Fprintln(stderr, "dataguard: the data lists barcodes, which live only in the database. Write barcodes.json with an empty codes map, and scanned.json without codes.")
+		return 1
 	}
 	if isZeroSHA(*before) {
 		fmt.Fprintln(stdout, "dataguard: nothing before this push; nothing to compare")
@@ -117,6 +143,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stderr, "dataguard: collected data would be lost. Restore it, or if this is deliberate add a `Data-Reset: <reason>` trailer to the commit.")
 	return 1
+}
+
+// publishedCodes checks the newer side's published files: those under
+// afterDir, or those at the revision after.
+func publishedCodes(repo, after, afterDir, dataPath string) ([]dataguard.Violation, error) {
+	if afterDir != "" {
+		return dataguard.PublishedCodes(afterDir)
+	}
+	var out []dataguard.Violation
+	for _, name := range dataguard.PublishedFiles {
+		cmd := exec.Command("git", "-C", repo, "show", after+":"+path.Join(dataPath, name))
+		var errb bytes.Buffer
+		cmd.Stderr = &errb
+		data, err := cmd.Output()
+		if err != nil {
+			msg := errb.String()
+			if strings.Contains(msg, "does not exist") || strings.Contains(msg, "exists on disk, but not in") {
+				continue
+			}
+			return nil, fmt.Errorf("git show %s: %w: %s", short(after), err, strings.TrimSpace(msg))
+		}
+		out = append(out, dataguard.CodesListed(name, data)...)
+	}
+	return out, nil
 }
 
 // isZeroSHA recognises the placeholder GitHub sends as the previous commit of

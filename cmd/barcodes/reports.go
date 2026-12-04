@@ -9,6 +9,7 @@ import (
 
 	"github.com/rflpazini/retroheat/internal/budget"
 	"github.com/rflpazini/retroheat/internal/catalog"
+	"github.com/rflpazini/retroheat/internal/library"
 	"github.com/rflpazini/retroheat/internal/mirror"
 	"github.com/rflpazini/retroheat/internal/provider"
 )
@@ -19,9 +20,13 @@ const minAgreeing = 2
 
 // review checks the pairings people made in the scanner. A pairing joins the
 // catalog when eBay's listings for the code are this game, or, for a code
-// eBay US does not know, when enough people agree. Everything else is
-// returned as a note for a person to look at; nothing here is ever guessed.
-func review(ctx context.Context, src source, games []catalog.Game, reports []mirror.BarcodeReport, b *budget.Budget) (map[string][]catalog.Barcode, []string, error) {
+// eBay US does not know, when enough people agree. A code the catalog, a scan
+// or a checked report already gives a game (games' barcodes, and held, the
+// database's rows of the reported codes) is never taken; one only a public
+// source gives is checked like any other, since a report outranks it.
+// Everything else is returned as a note for a person to look at; nothing here
+// is ever guessed.
+func review(ctx context.Context, src source, games []catalog.Game, reports []mirror.BarcodeReport, held []library.CodeRow, b *budget.Budget) (map[string][]catalog.Barcode, []string, error) {
 	byID := map[string]catalog.Game{}
 	owner := map[string]string{}
 	for _, g := range games {
@@ -30,6 +35,11 @@ func review(ctx context.Context, src source, games []catalog.Game, reports []mir
 			if key, ok := catalog.NormalizeGTIN(bc.Code); ok {
 				owner[key] = g.ID
 			}
+		}
+	}
+	for _, h := range held {
+		if library.SourceRank(h.Source) >= library.SourceRank(library.SourceReport) {
+			owner[h.Code] = h.GameID
 		}
 	}
 
@@ -121,6 +131,19 @@ func withExisting(games []catalog.Game, accepted map[string][]catalog.Barcode) m
 	for _, g := range games {
 		if add, ok := accepted[g.ID]; ok {
 			out[g.ID] = append(slices.Clone(g.Barcodes), add...)
+		}
+	}
+	return out
+}
+
+// reportedCodes is each code the reports name, once, in its 13-digit form.
+func reportedCodes(reports []mirror.BarcodeReport) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range reports {
+		if key, ok := catalog.NormalizeGTIN(r.Code); ok && !seen[key] {
+			seen[key] = true
+			out = append(out, key)
 		}
 	}
 	return out

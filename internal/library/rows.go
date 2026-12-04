@@ -1,6 +1,7 @@
 package library
 
 import (
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,18 +37,17 @@ type box struct {
 	region, serial string
 }
 
-// Rows turns a build into the rows a push writes. curated is the catalog's
-// YAML, merged the catalog with the scan job's games and codes; the codes
-// merged adds are the scan job's. A code is written once, by the most trusted
-// source: the catalog's, then the scan job's, then the library's, which never
-// takes a code owned names (the database's catalog, scan and report codes).
-// Wherever the library knows a box, its code carries the region and serial
-// printed on it. The library's games and codes wait while the catalog lacks
-// their platform.
-func Rows(curated, merged []catalog.Game, res Result, owned map[string]string, now string) Push {
+// Rows turns a build into the rows a push writes: every game the catalog
+// serves (games, with the scan job's) and every game only the library has,
+// and the library's own codes, each by the most trusted source that printed
+// it, with the region and serial on that box. A code owned names is left to
+// the database, which has it from the catalog, a scan or a checked report:
+// those are never pushed from here. The library's games and codes wait while
+// the catalog lacks their platform.
+func Rows(games []catalog.Game, res Result, owned map[string]string, now string) Push {
 	var p Push
 	inCatalog := map[string]bool{}
-	for _, g := range merged {
+	for _, g := range games {
 		inCatalog[g.ID] = true
 	}
 	years := map[string]int{}
@@ -73,42 +73,15 @@ func Rows(curated, merged []catalog.Game, res Result, owned map[string]string, n
 			}
 		}
 	}
-
-	curatedCodes := map[string]bool{}
-	for _, g := range curated {
-		for _, bc := range g.Barcodes {
-			if code, ok := catalog.NormalizeGTIN(bc.Code); ok {
-				curatedCodes[code] = true
-			}
-		}
-	}
-	written := map[string]bool{}
-	for _, g := range merged {
+	for _, g := range games {
 		row := CatalogRow(g, now)
 		if row.Year == nil {
 			row.Year = yearOf(years[g.ID])
 		}
 		p.Games = append(p.Games, row)
-		for _, bc := range g.Barcodes {
-			code, ok := catalog.NormalizeGTIN(bc.Code)
-			if !ok || written[code] {
-				continue
-			}
-			row := CodeRow{Code: code, GameID: g.ID, Variant: variantOf(bc, g), Source: SourceScan, UpdatedAt: now}
-			if curatedCodes[code] {
-				row.Source = SourceCatalog
-			}
-			if b, ok := boxes[code]; ok && b.game == g.ID {
-				row.Region, row.Serial = regionOf(catalog.Region(b.region)), stringOf(b.serial)
-			}
-			p.Codes = append(p.Codes, row)
-			written[code] = true
-		}
 	}
-
 	for code, b := range boxes {
 		switch {
-		case written[code]:
 		case owned[code] != "":
 			p.Owned++
 		case b.source == "":
@@ -130,10 +103,11 @@ func CatalogRow(g catalog.Game, now string) GameRow {
 	return GameRow{ID: g.ID, Title: g.Title, Platform: g.Platform, Region: regionOf(g.Region), Year: yearOf(year), InCatalog: true, UpdatedAt: now}
 }
 
-// WithOwned returns games with the codes owned gives them added to their
-// barcodes, so a build matches by them and keeps them; codes of games not in
-// games, or already listed, are left out. games is not changed.
-func WithOwned(games []catalog.Game, owned map[string]string) []catalog.Game {
+// WithCodes returns games with the codes rows give them added to their
+// barcodes, each with its own edition, so a build matches by them and a
+// harvest knows what an entry has. Codes of games not in games, or already
+// listed, are left out. games is not changed.
+func WithCodes(games []catalog.Game, rows []CodeRow) []catalog.Game {
 	out := slices.Clone(games)
 	index := map[string]int{}
 	listed := map[string]bool{}
@@ -145,20 +119,32 @@ func WithOwned(games []catalog.Game, owned map[string]string) []catalog.Game {
 			}
 		}
 	}
-	codes := make([]string, 0, len(owned))
-	for code := range owned {
-		codes = append(codes, code)
-	}
-	slices.Sort(codes)
-	for _, code := range codes {
-		i, ok := index[owned[code]]
-		if !ok || listed[code] {
+	rows = slices.Clone(rows)
+	slices.SortFunc(rows, func(a, b CodeRow) int { return strings.Compare(a.Code, b.Code) })
+	for _, r := range rows {
+		i, ok := index[r.GameID]
+		if !ok || listed[r.Code] {
 			continue
 		}
-		out[i].Barcodes = append(slices.Clip(out[i].Barcodes), catalog.Barcode{Code: code})
-		listed[code] = true
+		bc := catalog.Barcode{Code: r.Code}
+		if r.Variant != nil && *r.Variant != out[i].Variant && *r.Variant != catalog.VariantNone {
+			bc.Variant = *r.Variant
+		}
+		out[i].Barcodes = append(slices.Clip(out[i].Barcodes), bc)
+		listed[r.Code] = true
 	}
 	return out
+}
+
+// CodeRowOf is the library_codes row of one of a catalog entry's codes: its
+// 13-digit form and the edition printed on that box. False for a code that
+// is not one.
+func CodeRowOf(g catalog.Game, bc catalog.Barcode, source, now string) (CodeRow, bool) {
+	code, ok := catalog.NormalizeGTIN(bc.Code)
+	if !ok {
+		return CodeRow{}, false
+	}
+	return CodeRow{Code: code, GameID: g.ID, Variant: variantOf(bc, g), Source: source, UpdatedAt: now}, true
 }
 
 // sourceOf is the most trusted source of a box among the ones that print
@@ -236,4 +222,18 @@ func WithoutOwned(rows, owned []CodeRow) ([]CodeRow, int) {
 		kept = append(kept, r)
 	}
 	return kept, len(rows) - len(kept)
+}
+
+// Redacting is w with every code hidden from what is written through it. A
+// write is redacted whole, so a code is hidden when one write carries all of
+// it, as each fmt.Fprint call does.
+func Redacting(w io.Writer) io.Writer { return redacting{w} }
+
+type redacting struct{ w io.Writer }
+
+func (r redacting) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(r.w, Redact(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }

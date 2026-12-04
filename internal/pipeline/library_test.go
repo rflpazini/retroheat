@@ -25,8 +25,8 @@ import (
 	"github.com/rflpazini/retroheat/internal/snapshot"
 )
 
-// A catalog with no barcodes, so any code in the output came from somewhere
-// it must not.
+// The catalog lists no code (the loader refuses one), so any code in the
+// output came from somewhere it must not.
 const libraryCatalog = `platform: ps2
 games:
   - id: silent-hill-2-ps2
@@ -137,7 +137,7 @@ func TestALibraryGameOnAShelfIsPricedByKeyword(t *testing.T) {
 	if !ok {
 		t.Fatal("the held library game was not priced")
 	}
-	if g.Ebay.GTIN != "" || g.Ebay.Query != `Okage: Shadow King (ps2, "playstation 2")` || !g.ShelfOnly || g.Region != catalog.RegionNTSCU {
+	if g.Ebay.Query != `Okage: Shadow King (ps2, "playstation 2")` || !g.ShelfOnly || g.Region != catalog.RegionNTSCU {
 		t.Errorf("priced as %+v", g)
 	}
 	if _, ok := p.asked("halo-2-xbox"); ok {
