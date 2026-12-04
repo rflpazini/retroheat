@@ -71,3 +71,36 @@ func TestBlackPS2KeepsOtherBlackLabelGamesOut(t *testing.T) {
 		}
 	}
 }
+
+// Web of Shadows on PS2 is the 2D "Amazing Allies Edition", a different game
+// from the open-world one on PS3, 360 and Wii, so those must stay out.
+func TestSpiderManWebOfShadowsPS2(t *testing.T) {
+	t.Parallel()
+	g := repoEntry(t, "spider-man-web-of-shadows-ps2")
+	media := mediaOf(g)
+	keep := []string{
+		"Spider-Man: Web of Shadows Amazing Allies Edition PS2 PlayStation 2 Complete CIB",
+		"Spider-Man Web of Shadows (Sony PlayStation 2, 2008) Disc Only Tested",
+		"Spiderman Web of Shadows PS2 Black Label Complete w/ Manual",
+	}
+	out := []string{
+		"Spider-Man Web of Shadows PS3 PlayStation 3 Complete CIB",
+		"Spider-Man: Web of Shadows (Nintendo Wii, 2008) Complete",
+		"Spider-Man Web of Shadows Amazing Allies Edition Sony PSP UMD",
+		"Spider-Man 2 PS2 PlayStation 2 Black Label Complete",
+		"Spider-Man Friend or Foe PS2 PlayStation 2 Complete",
+	}
+	judgeTitle := func(title string) verdict {
+		return judge(provider.Listing{Title: title, PriceCents: 1500, Currency: "USD"}, g, media)
+	}
+	for _, title := range keep {
+		if v := judgeTitle(title); !v.keep {
+			t.Errorf("judge(%q) = %s, want it kept", title, v.label)
+		}
+	}
+	for _, title := range out {
+		if v := judgeTitle(title); v.keep {
+			t.Errorf("judge(%q) = %s, want it left out", title, v.label)
+		}
+	}
+}
