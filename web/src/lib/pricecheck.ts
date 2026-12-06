@@ -1,5 +1,6 @@
 import type { BarcodeHit } from '@/lib/barcode'
 import { toCSV } from '@/lib/csv'
+import { LANDED_FACTOR, type Currency } from '@/lib/currency'
 import { copyFacts, ownRegion, type KnownGame } from '@/lib/library'
 import type { Region } from '@/lib/region'
 import type { CatalogGame, Condition, Edition, PriceEntry } from '@/lib/types'
@@ -150,4 +151,29 @@ export function saveLot(lot: LotItem[]): void {
   } catch {
     // The list still works; it just does not survive a reload.
   }
+}
+
+/** A counter line's price, read three ways: the figure that leads, the other currency, and what it lands at. */
+export interface Figures {
+  main: string
+  sub: string | null
+  landed: string | null
+}
+
+const usd = (cents: number) => `US$ ${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+/** Whole reais: at a counter nobody haggles over centavos. */
+const brl = (cents: number) => `R$ ${Math.round(cents / 100).toLocaleString('pt-BR')}`
+
+/**
+ * An asking price as the counter shows it. The dollar figure is what eBay US
+ * asks and never leaves the line; reais, at the day's PTAX, lead when the
+ * page is in reais and follow when it is in dollars; landed is that in
+ * Brazil. Without a published rate there are no reais to show.
+ */
+export function counterFigures(cents: number, rate: number | null, shown: Currency, landedFactor = LANDED_FACTOR): Figures {
+  if (rate === null) return { main: usd(cents), sub: null, landed: null }
+  const reais = cents * rate
+  const landed = `landed ≈ ${brl(reais * landedFactor)}`
+  if (shown === 'BRL') return { main: brl(reais), sub: `${usd(cents)} on eBay US`, landed }
+  return { main: usd(cents), sub: `${brl(reais)} today`, landed }
 }
