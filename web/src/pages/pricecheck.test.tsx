@@ -8,7 +8,8 @@ import { AccountProvider, useAccount } from '../lib/account'
 import { GameSourceContext, type GameSource } from '../lib/library'
 import { resetCache } from '../lib/data'
 import { memoryBackend, testUser } from '../lib/shelf-memory'
-import { money } from '../lib/format'
+import { counterFigures } from '../lib/pricecheck'
+import { resetCurrency, setCurrency, setRate } from '../lib/currency'
 import { formatBarcode, type BarcodeIndexFile } from '../lib/barcode'
 import type { ScanDeps } from '../lib/scanner'
 import { fakeScanner } from '../lib/scanner-fake'
@@ -36,6 +37,15 @@ function pricedGame(): Priced {
   if (!game) throw new Error('no catalog game has a complete-copy price today')
   pricedOnce = { id: game.id, title: game.title, platform: game.platform, region: game.region, cib: prices[game.id].prices.cib! }
   return pricedOnce
+}
+
+type Covered = Priced & { cover: string }
+/** A catalog game with a cover on file and a complete-copy price today. */
+function coveredGame(): Covered {
+  const prices = read<PriceIndexFile>('prices.json').games
+  const game = read<CatalogFile>('catalog.json').games.find((g) => g.variant === 'none' && prices[g.id]?.prices.cib && g.info?.cover_url?.startsWith('https://upload.wikimedia.org/'))
+  if (!game) throw new Error('no priced catalog game has a Wikimedia cover today')
+  return { id: game.id, title: game.title, platform: game.platform, region: game.region, cib: prices[game.id].prices.cib!, cover: game.info!.cover_url! }
 }
 
 // A made-up US box of that game.
@@ -105,7 +115,7 @@ describe.skipIf(!present)('the price check counter', () => {
     await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code.slice(1)}{Enter}`)
 
     const item = (await screen.findByRole('link', { name: hit.title })).closest('li')!
-    expect(within(item).getByText(money(hit.cib))).toBeDefined()
+    expect(within(item).getByText(counterFigures(hit.cib, null, 'USD').main)).toBeDefined()
     // The meter shows the market; buying and selling arithmetic is the reader's.
     expect(document.body.textContent).not.toMatch(/pay at most|profit|margin/i)
     expect(screen.getByRole('button', { name: 'Download list' })).toBeDefined()
@@ -124,6 +134,45 @@ describe.skipIf(!present)('the price check counter', () => {
     await waitFor(() => expect(screen.getAllByRole('link', { name: hit.title })).toHaveLength(2))
   })
 
+  it('shows each box on a small CRT with its cover, and in reais first with the dollar under it when the page is in reais', async () => {
+    const covered = coveredGame()
+    serveLocalData({ as_of: '2026-12-05', codes: { [hit.code]: { id: covered.id } } })
+    setRate({ usd_brl: 5.37, date: '2026-12-04', source: 'PTAX' })
+    setCurrency('BRL')
+    try {
+      renderCheck('/check')
+      const user = userEvent.setup()
+      await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
+      const item = (await screen.findByRole('link', { name: covered.title })).closest('li')!
+
+      const art = item.querySelector('.crt-thumb img')!
+      expect(art.getAttribute('src')).toMatch(/\/thumb\/.*\/120px-/)
+      const brl = counterFigures(covered.cib, 5.37, 'BRL')
+      expect(within(item).getByText(brl.main)).toBeDefined()
+      expect(within(item).getByText(brl.sub!)).toBeDefined()
+      expect(within(item).getByText(brl.landed!)).toBeDefined()
+      expect(screen.getByText(/PTAX R\$ 5,37/)).toBeDefined()
+
+      // The counter switches currency where it stands; the dollar leads, reais follow.
+      await user.click(screen.getByRole('button', { name: 'US$' }))
+      const usd = counterFigures(covered.cib, 5.37, 'USD')
+      expect(within(item).getByText(usd.main)).toBeDefined()
+      expect(within(item).getByText(usd.sub!)).toBeDefined()
+      expect(screen.getByRole('button', { name: 'US$' }).getAttribute('aria-pressed')).toBe('true')
+    } finally {
+      resetCurrency()
+    }
+  })
+
+  it('offers no currency switch and no reais on a day with no published rate', async () => {
+    renderCheck('/check', signedIn())
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
+    await screen.findByRole('link', { name: hit.title })
+    expect(screen.queryByRole('button', { name: 'R$' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/R\$|landed/)
+  })
+
   it('opens with the box a scan elsewhere on the site sent it', async () => {
     renderCheck(`/check?code=${hit.code}`, signedIn())
     expect(await screen.findByRole('link', { name: hit.title })).toBeDefined()
@@ -135,7 +184,7 @@ describe.skipIf(!present)('the price check counter', () => {
     const user = userEvent.setup()
     await user.type(screen.getByRole('textbox', { name: 'Barcode' }), `${hit.code}{Enter}`)
     const item = (await screen.findByRole('link', { name: hit.title })).closest('li')!
-    expect(within(item).getByText(money(hit.cib))).toBeDefined()
+    expect(within(item).getByText(counterFigures(hit.cib, null, 'USD').main)).toBeDefined()
   })
 
   it('asks which game an unknown box is, and prices it once picked', async () => {
@@ -333,7 +382,10 @@ describe.skipIf(!present)('the counter knows every released game, priced or not'
     await type(QUEST_PAL)
 
     const item = (await screen.findByRole('link', { name: 'Made-Up Quest' })).closest('li')!
-    expect(item.textContent).toContain(`PS2 · PAL box · SLES-00001 · ${formatBarcode(QUEST_PAL)}`)
+    expect(item.textContent).toContain('PS2 · PAL box')
+    expect(item.textContent).toContain('SLES-00001')
+    // A named box keeps its barcode off the screen, which may be recorded.
+    expect(item.textContent).not.toContain(formatBarcode(QUEST_PAL))
     expect(within(item).getByText('No price yet')).toBeDefined()
     expect(item.textContent).toMatch(/pricing starts with the next weekly check once it is on a shelf/i)
     // Not counted as a zero, and not sent to be looked up: the database already knows it.

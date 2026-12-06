@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BarcodeHit } from './barcode'
 import { parseCSV } from './csv'
 import type { KnownGame } from './library'
-import { LOT_HEADER, askingFor, foundLine, lotCSV, pendingLine, shelfFacts, totals, type LotItem } from './pricecheck'
+import { LOT_HEADER, askingFor, counterFigures, foundLine, lotCSV, pendingLine, shelfFacts, totals, type LotItem } from './pricecheck'
 import type { CatalogGame, PriceEntry } from './types'
 import { fakeCode } from '../test/fake-library'
 
@@ -119,5 +119,24 @@ describe('lotCSV', () => {
 
     const usd = parseCSV(lotCSV(lot.slice(0, 1), byId, index, null, 1.95))
     expect(usd[1].slice(7)).toEqual(['65.00', '', '', '', ''])
+  })
+})
+
+describe('counterFigures', () => {
+  // $49.99 at R$ 5.37 is R$ 268.45; landed at 1.95 is R$ 523.48.
+  it('reads in reais first when the page shows reais, with the dollar figure always under it', () => {
+    expect(counterFigures(4999, 5.37, 'BRL')).toEqual({ main: 'R$ 268', sub: 'US$ 49.99 on eBay US', landed: 'landed ≈ R$ 523' })
+  })
+
+  it('keeps the dollar first when the page shows dollars, and still says what it is in reais today', () => {
+    expect(counterFigures(4999, 5.37, 'USD')).toEqual({ main: 'US$ 49.99', sub: 'R$ 268 today', landed: 'landed ≈ R$ 523' })
+  })
+
+  it('groups thousands the Brazilian way', () => {
+    expect(counterFigures(130000, 5.37, 'BRL')).toEqual({ main: 'R$ 6.981', sub: 'US$ 1,300.00 on eBay US', landed: 'landed ≈ R$ 13.613' })
+  })
+
+  it('invents no reais without a published rate', () => {
+    expect(counterFigures(4999, null, 'BRL')).toEqual({ main: 'US$ 49.99', sub: null, landed: null })
   })
 })

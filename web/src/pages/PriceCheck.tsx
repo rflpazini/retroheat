@@ -6,16 +6,16 @@ import { formatBarcode, normalizeBarcode } from '@/lib/barcode'
 import { LANDED_FACTOR, useCurrency } from '@/lib/currency'
 import { loadJson, useJson } from '@/lib/data'
 import { download } from '@/lib/export'
-import { money } from '@/lib/format'
 import { today } from '@/lib/day'
 import { importFresh } from '@/lib/lazy'
 import { findBarcode, nameHit, useGameSource, useGamesMatching, type KnownGame } from '@/lib/library'
-import { askingFor, foundLine, loadLot, lotCSV, pendingLine, saveLot, shelfFacts, totals, type LotItem } from '@/lib/pricecheck'
+import { askingFor, counterFigures, foundLine, loadLot, lotCSV, pendingLine, saveLot, shelfFacts, totals, type Figures, type LotItem } from '@/lib/pricecheck'
 import { usePriceIndex } from '@/lib/prices'
 import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, platformShort, type CatalogFile, type CatalogGame, type Platform } from '@/lib/types'
 import type { ScanDeps } from '@/lib/scanner'
 import { createWedge, readerSeen, rememberReader, useWedge } from '@/lib/wedge'
 import { macButton, macField } from '@/components/mac'
+import { CoverThumb } from '@/components/CoverThumb'
 import { Window } from '@/components/Window'
 
 const toggle = (active: boolean) =>
@@ -212,7 +212,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
     return { item, game, asking, reference }
   })
   const sum = totals(lines.map((l) => l.asking))
-  const reais = currency.shown === 'BRL'
+  const rate = currency.rate?.usd_brl ?? null
 
   function exportList() {
     download(`retroheat-counter-${today()}.csv`, lotCSV(lot, byId, index, currency.rate, LANDED_FACTOR))
@@ -287,11 +287,24 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
       {lines.length > 0 && (
         <Window title={`On the counter · ${lines.length}`} order={1}>
           <div className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
-            <Figure label="Asking today" value={money(sum.asking)} strong />
-            {reais && sum.asking > 0 && <Figure label="Landed from the US" value={money(Math.round(sum.asking * LANDED_FACTOR))} />}
+            <PriceFigures label="Asking today" figures={sum.asking > 0 ? counterFigures(sum.asking, rate, currency.shown) : null} strong />
             <p className="eyebrow pb-1">
               {sum.priced} of {lines.length} priced
             </p>
+            {currency.rate && (
+              <div className="pb-0.5">
+                <div className="flex" role="group" aria-label="Currency">
+                  {(['USD', 'BRL'] as const).map((c) => (
+                    <button key={c} type="button" aria-pressed={currency.shown === c} className={toggle(currency.shown === c)} onClick={() => currency.set(c)}>
+                      {c === 'USD' ? 'US$' : 'R$'}
+                    </button>
+                  ))}
+                </div>
+                <p className="tabular mt-0.5 text-[0.6rem] text-[var(--muted-foreground)]">
+                  PTAX R$ {currency.rate.usd_brl.toFixed(2).replace('.', ',')} · {currency.rate.date}
+                </p>
+              </div>
+            )}
             <span className="ml-auto flex gap-2">
               <button type="button" className={macButton} onClick={exportList}>
                 Download list
@@ -303,102 +316,107 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
           </div>
 
           <ul className="divide-y-2 divide-dotted divide-[var(--input)]" aria-label="On the counter">
-            {lines.map(({ item, game, asking, reference }) => (
-              <li key={item.key} className="py-3">
-                {looking(item.key) ? (
-                  <p className="text-xs">
-                    <span className="tabular font-semibold">{item.code ? formatBarcode(item.code) : ''}</span>
-                    <span className="eyebrow ml-2">looking up…</span>
-                  </p>
-                ) : game ? (
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+            {lines.map(({ item, game, asking, reference }) => {
+              const busy = looking(item.key)
+              const named = game && !busy
+              return (
+                <li key={item.key} className="py-3">
+                  {/* The cover on the left on every line, the facts beside it, the price at the right on a wide screen and under the facts on a phone. */}
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                    <CoverThumb coverURL={named ? game.info?.cover_url : undefined} platform={named ? game.platform : undefined} state={busy ? 'looking' : game ? undefined : 'unknown'} />
                     <div className="min-w-0">
-                      <Link to={`/g/${game.id}`} className="text-xs font-semibold hover:text-[var(--primary)]">
-                        {game.title}
-                      </Link>
-                      <p className="eyebrow mt-0.5">
-                        {platformShort(game.platform)}
-                        {item.edition && ` · ${EDITION_LABELS[item.edition]}`}
-                        {item.region && ` · ${item.region} box`}
-                        {item.serial && ` · ${item.serial}`}
-                        {item.code && ` · ${formatBarcode(item.code)}`}
-                        {game.shelf_only && ' · priced weekly'}
-                      </p>
-                    </div>
-                    <div className="flex" role="group" aria-label={`Condition of ${game.title}`}>
-                      {CONDITIONS.map((c) => (
-                        <button key={c} type="button" aria-pressed={item.condition === c} className={toggle(item.condition === c)} onClick={() => update(item.key, { condition: c })}>
-                          {CONDITION_LABELS[c]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <Unknown
-                    code={item.code}
-                    state={lookups.get(item.key)}
-                    onSignIn={account.openSignIn}
-                    games={catalog.status === 'ready' ? catalog.data.games : []}
-                    onPick={(g) => {
-                      update(item.key, foundLine(item.code, { id: g.id, variant: null }, g))
-                      setLookups((m) => {
-                        const next = new Map(m)
-                        next.delete(item.key)
-                        return next
-                      })
-                      setNotice(null)
-                      if (signedIn && item.code) {
-                        void account.saveBarcodePair(item.code, g.id)
-                        setPairs((p) => new Map(p).set(item.code!, g.id))
-                      }
-                    }}
-                    signedIn={signedIn}
-                  />
-                )}
-
-                {game && !looking(item.key) && (
-                  <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-                    {game.library ? (
-                      // Named by the library, priced by nobody yet: not a zero, and not a gap in the listings.
-                      <Figure label="Asking today" value="No price yet" note="pricing starts with the next weekly check once it is on a shelf" />
-                    ) : (
-                      <Figure
-                        label="Asking today"
-                        value={asking !== null ? money(asking) : reference !== null ? `— (${game.region} ${money(reference)})` : '—'}
-                        note={
-                          asking !== null && reais
-                            ? `landed ≈ ${money(Math.round(asking * LANDED_FACTOR))}`
-                            : reference !== null
-                              ? `the ${game.region} release's price, for reference`
-                              : undefined
-                        }
-                      />
-                    )}
-                    <span className="flex flex-wrap gap-2">
-                      {signedIn && (
-                        <button
-                          type="button"
-                          className={macButton}
-                          onClick={() =>
-                            void account
-                              .addCopy(game.id, item.condition, shelfFacts(item))
-                              .then((row) => row && setNotice(`${game.title} is on your shelf.`))
-                          }
-                        >
-                          Add to my shelf
-                        </button>
+                      {busy ? (
+                        <p className="text-xs">
+                          <span className="tabular font-semibold">{item.code ? formatBarcode(item.code) : ''}</span>
+                          <span className="eyebrow ml-2">looking up…</span>
+                        </p>
+                      ) : game ? (
+                        <>
+                          <Link to={`/g/${game.id}`} className="line-clamp-2 text-sm leading-tight font-semibold hover:text-[var(--primary)]">
+                            {game.title}
+                          </Link>
+                          <p className="eyebrow mt-1">
+                            {platformShort(game.platform)}
+                            {item.edition && ` · ${EDITION_LABELS[item.edition]}`}
+                            {item.region && ` · ${item.region} box`}
+                            {game.shelf_only && ' · priced weekly'}
+                          </p>
+                          {/* The serial tells a printing apart; the barcode stays off a named line, which may be on a screen recording. */}
+                          {item.serial && <p className="tabular mt-0.5 text-[0.65rem] text-[var(--muted-foreground)]">{item.serial}</p>}
+                          <div className="mt-2 flex" role="group" aria-label={`Condition of ${game.title}`}>
+                            {CONDITIONS.map((c) => (
+                              <button key={c} type="button" aria-pressed={item.condition === c} className={toggle(item.condition === c)} onClick={() => update(item.key, { condition: c })}>
+                                {CONDITION_LABELS[c]}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <Unknown
+                          code={item.code}
+                          state={lookups.get(item.key)}
+                          onSignIn={account.openSignIn}
+                          games={catalog.status === 'ready' ? catalog.data.games : []}
+                          onPick={(g) => {
+                            update(item.key, foundLine(item.code, { id: g.id, variant: null }, g))
+                            setLookups((m) => {
+                              const next = new Map(m)
+                              next.delete(item.key)
+                              return next
+                            })
+                            setNotice(null)
+                            if (signedIn && item.code) {
+                              void account.saveBarcodePair(item.code, g.id)
+                              setPairs((p) => new Map(p).set(item.code!, g.id))
+                            }
+                          }}
+                          signedIn={signedIn}
+                        />
                       )}
-                      <button type="button" className={macButton} onClick={() => setLot((l) => l.filter((i) => i.key !== item.key))} aria-label={`Remove ${game.title} from the counter`}>
-                        Remove
-                      </button>
-                    </span>
+                    </div>
+
+                    {named && (
+                      <div className="col-start-2 flex flex-col gap-2 sm:col-start-3 sm:row-start-1 sm:items-end sm:text-right">
+                        {game.library ? (
+                          // Named by the library, priced by nobody yet: not a zero, and not a gap in the listings.
+                          <Figure label="Asking today" value="No price yet" note="pricing starts with the next weekly check once it is on a shelf" />
+                        ) : asking !== null ? (
+                          <PriceFigures label="Asking today · eBay US" figures={counterFigures(asking, rate, currency.shown)} strong />
+                        ) : (
+                          <Figure
+                            label="Asking today · eBay US"
+                            value={reference !== null ? `— (${game.region} ${counterFigures(reference, rate, currency.shown).main})` : '—'}
+                            note={reference !== null ? `the ${game.region} release's price, for reference` : undefined}
+                          />
+                        )}
+                        <div className="flex flex-wrap gap-2 sm:justify-end">
+                        {signedIn && (
+                          <button
+                            type="button"
+                            className={macButton}
+                            onClick={() =>
+                              void account
+                                .addCopy(game.id, item.condition, shelfFacts(item))
+                                .then((row) => row && setNotice(`${game.title} is on your shelf.`))
+                            }
+                          >
+                            Add to my shelf
+                          </button>
+                        )}
+                        <button type="button" className={macButton} onClick={() => setLot((l) => l.filter((i) => i.key !== item.key))} aria-label={`Remove ${game.title} from the counter`}>
+                          Remove
+                        </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
           <p className="eyebrow mt-3">
-            Asking prices of active eBay US listings at each copy&apos;s condition, not sales, and not a Brazilian price. The list stays in
+            Asking prices of active eBay US listings at each copy&apos;s condition, not sales, and not a Brazilian price.
+            {rate !== null && " Reais at the day's PTAX; landed adds US shipping, freight and import taxes, as an estimate."} The list stays in
             this browser; Download list writes it as a spreadsheet file.
           </p>
         </Window>
@@ -413,6 +431,18 @@ function Figure({ label, value, note, strong }: { label: string; value: string; 
       <p className="eyebrow">{label}</p>
       <p className={`tabular ${strong ? 'text-base font-bold' : 'text-sm font-semibold'}`}>{value}</p>
       {note && <p className="tabular text-[0.65rem] text-[var(--muted-foreground)]">{note}</p>}
+    </div>
+  )
+}
+
+/** A price read three ways (counterFigures): the leading figure, the other currency under it, and what it lands at in Brazil. */
+function PriceFigures({ label, figures, strong }: { label: string; figures: Figures | null; strong?: boolean }) {
+  return (
+    <div>
+      <p className="eyebrow">{label}</p>
+      <p className={`tabular font-bold ${strong ? 'text-lg' : 'text-sm'}`}>{figures?.main ?? '—'}</p>
+      {figures?.sub && <p className="tabular text-[0.65rem] text-[var(--muted-foreground)]">{figures.sub}</p>}
+      {figures?.landed && <p className="tabular text-[0.65rem] font-semibold text-[var(--heat-warm)]">{figures.landed}</p>}
     </div>
   )
 }
