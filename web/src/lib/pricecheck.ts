@@ -23,6 +23,7 @@ const LOT_KEY = 'retroheat-check-lot'
 export type ShelfOutcome =
   | { status: 'added' | 'attached' | 'had'; copyId: string }
   | { status: 'check'; reason: 'several' | 'region'; count: number }
+  | { status: 'failed' }
 
 /** One box on the counter. */
 export interface LotItem {

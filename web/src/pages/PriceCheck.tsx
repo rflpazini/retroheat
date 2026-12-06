@@ -139,13 +139,13 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
           if (item.region) patch.region = item.region
           if (item.serial) patch.serial = item.serial
           const before: CopyPatch = { barcode: copy.barcode ?? null, region: copy.region ?? null, serial: copy.serial ?? null }
-          if (!(await acc.updateCopy(match.copyId, patch))) return
+          if (!(await acc.updateCopy(match.copyId, patch))) return update(item.key, { shelf: { status: 'failed' } })
           written.current.set(match.copyId, { ...copy, ...patch })
           update(item.key, { shelf: { status: 'attached', copyId: match.copyId } })
           setUndo((u) => [{ key: item.key, copyId: match.copyId, before, copy }, ...u])
         } else {
           const row = await acc.addCopy(item.gameId, item.condition, { ...shelfFacts(item), quiet: true })
-          if (!row?.id) return
+          if (!row?.id) return update(item.key, { shelf: { status: 'failed' } })
           written.current.set(row.id, row)
           update(item.key, { shelf: { status: 'added', copyId: row.id } })
           setUndo((u) => [{ key: item.key, copyId: row.id! }, ...u])
@@ -160,11 +160,16 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
     if (!last) return
     setUndo(rest)
     const acc = accountRef.current
-    if (last.before) {
-      if (await acc.updateCopy(last.copyId, last.before)) written.current.set(last.copyId, { ...last.copy!, ...last.before })
-    } else if (await acc.removeCopy(last.copyId)) {
-      written.current.delete(last.copyId)
+    const undone = last.before ? await acc.updateCopy(last.copyId, last.before) : await acc.removeCopy(last.copyId)
+    if (!undone) {
+      // Nothing changed on the shelf: the undo stays, to be tried again.
+      setUndo((u) => [last, ...u])
+      setNotice('The undo was not saved to your shelf. Try it again.')
+      return
     }
+    if (last.before) written.current.set(last.copyId, { ...last.copy!, ...last.before })
+    else written.current.delete(last.copyId)
+    setNotice(null)
     update(last.key, { shelf: undefined })
   }
 
@@ -178,7 +183,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
         next.delete(item.key)
         return next
       })
-      if (!row?.id) return
+      if (!row?.id) return update(item.key, { shelf: { status: 'failed' } })
       written.current.set(row.id, row)
       update(item.key, { shelf: { status: 'added', copyId: row.id } })
     })
@@ -492,13 +497,15 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
                           />
                         )}
                         {signedIn && (item.shelf || account.copiesOf(game.id).length > 0) && (
-                          <p className="pixel flex items-center gap-1.5 text-[0.45rem] leading-relaxed text-[var(--heat-hot)] uppercase sm:justify-end">
-                            {item.shelf && item.shelf.status !== 'check' && <CircleCheck className="size-3 shrink-0" aria-hidden />}
+                          <p
+                            className={`pixel flex items-center gap-1.5 text-[0.45rem] leading-relaxed uppercase sm:justify-end ${item.shelf?.status === 'failed' ? 'text-[var(--destructive)]' : 'text-[var(--heat-hot)]'}`}
+                          >
+                            {item.shelf && item.shelf.status !== 'check' && item.shelf.status !== 'failed' && <CircleCheck className="size-3 shrink-0" aria-hidden />}
                             {item.shelf ? shelfSays(item.shelf) : `On your shelf · ${shelfSummary(account.copiesOf(game.id))}`}
                           </p>
                         )}
                         <div className="flex flex-wrap gap-2 sm:justify-end">
-                        {signedIn && (!item.shelf || item.shelf.status === 'check') && (
+                        {signedIn && (!item.shelf || item.shelf.status === 'check' || item.shelf.status === 'failed') && (
                           <button type="button" className={macButton} disabled={adding.has(item.key)} onClick={() => addByHand(item, game.id)}>
                             {account.copiesOf(game.id).length > 0 ? 'Add another copy' : 'Add to my shelf'}
                           </button>
@@ -568,6 +575,8 @@ function shelfSays(outcome: NonNullable<LotItem['shelf']>): string {
       return outcome.reason === 'several'
         ? `${outcome.count} copies without a barcode could be this box`
         : 'Your copy without a barcode is of another region'
+    case 'failed':
+      return 'Not saved to your shelf. Scan it again or add it by hand.'
   }
 }
 
