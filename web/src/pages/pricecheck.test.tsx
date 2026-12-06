@@ -603,6 +603,7 @@ describe.skipIf(!present)('putting boxes on the shelf from the counter', () => {
     fireEvent.click(await within(item).findByRole('button', { name: 'Add to my shelf' }))
     await waitFor(() => expect(within(item).getByText('Added to your shelf')).toBeDefined())
     expect(state.copiesOf(hit.id)).toHaveLength(1)
+    expect(state.copiesOf(hit.id)[0]).toMatchObject({ barcode: hit.code, condition: 'cib' })
     expect(within(item).queryByRole('button', { name: /Add/ })).toBeNull()
     expect(screen.queryByText('price window open')).toBeNull()
   })
@@ -628,6 +629,17 @@ describe.skipIf(!present)('putting boxes on the shelf from the counter', () => {
     await waitFor(() => expect(screen.getByText('This box is on your shelf')).toBeDefined())
     expect(state.copiesOf(hit.id)).toHaveLength(1)
     expect(state.copiesOf(hit.id)[0]).toMatchObject({ barcode: hit.code })
+  })
+
+  it('in shelf mode, writes a burst one box at a time, so the same box scanned twice is added once', async () => {
+    const { backend, state } = signedInWith([])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await type(hit.code)
+    await waitFor(() => expect(screen.getByText('This box is on your shelf')).toBeDefined())
+    expect(screen.getByText('Added to your shelf')).toBeDefined()
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
   })
 
   it('in shelf mode, leaves it to the person when two copies could be the box', async () => {
