@@ -65,6 +65,11 @@ export function AddToShelfDialog({
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
+    // Nobody remembers every price, and a lot has none per game: blank is a skip.
+    if (!text.trim()) {
+      onClose()
+      return
+    }
     const cents = parseMoney(text)
     if (cents === null) {
       setProblem('Type a price like 12.50, or skip.')
@@ -155,6 +160,7 @@ export function AddToShelfDialog({
                   )}
                 </span>
               </span>
+              <span className="mt-1.5 block text-xs text-[var(--muted-foreground)]">Don't remember, or it came in a lot? Leave it blank.</span>
             </label>
 
             {problem && (

@@ -634,6 +634,25 @@ describe.skipIf(!present)('the shelf pages against real collector output', () =>
     expect(state.copyOf(priced.id)?.paid_cents).toBeNull()
   })
 
+  it('takes Return on an empty field as a skip, since nobody remembers every price', async () => {
+    if (!priced) return
+    const { backend, state } = memoryBackend({ user: testUser })
+    const { Platform } = await import('./Platform')
+    serveTrimmedBoard('ps2', [priced.id, ...ps2.games.slice(0, 4).map((g) => g.id)])
+    renderShell('/p/ps2', <Route path="p/:platform" element={<Platform />} />, backend)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: ownAs(priced.title) }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /complete/i }))
+    const dialog = await screen.findByRole('dialog', { name: /on the shelf/i })
+    expect(dialog.textContent).toMatch(/leave it blank/i)
+    await user.type(within(dialog).getByRole('textbox', { name: paidFor(priced.title) }), '   {Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /on the shelf/i })).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(state.copyOf(priced.id)?.condition).toBe('cib')
+    expect(state.copyOf(priced.id)?.paid_cents).toBeNull()
+  })
+
   it('opens the same window from the game page', async () => {
     const { backend, state } = memoryBackend({ user: testUser })
     const { Game } = await import('./Game')

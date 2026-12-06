@@ -8,6 +8,7 @@ import { AccountProvider, useAccount } from '../lib/account'
 import { GameSourceContext, type GameSource } from '../lib/library'
 import { resetCache } from '../lib/data'
 import { memoryBackend, testUser } from '../lib/shelf-memory'
+import type { CollectionItem } from '../lib/shelf'
 import { counterFigures } from '../lib/pricecheck'
 import { resetCurrency, setCurrency, setRate } from '../lib/currency'
 import { formatBarcode, type BarcodeIndexFile } from '../lib/barcode'
@@ -54,6 +55,14 @@ const PRICED_US = fakeCode('000000000201')
 /** The made-up box with the game it names. */
 const pricedCode = (): Priced & { code: string } => ({ code: PRICED_US, ...pricedGame() })
 
+/** Signed in, to a database that names the made-up box, with these copies on the shelf. */
+function signedInWith(collection: CollectionItem[]) {
+  const priced = pricedGame()
+  const game = libraryGame(priced.id, priced.title, priced.platform, priced.region, null, true)
+  const made = memoryBackend({ user: testUser, codes: [codeRow(PRICED_US, game)], collection })
+  return { backend: () => Promise.resolve(made.backend), state: made.state, store: made.backend }
+}
+
 /** Signed in, to a database that names the made-up box. */
 function signedIn() {
   const priced = pricedGame()
@@ -90,9 +99,15 @@ function renderCheck(route = '/check', backend?: Parameters<typeof AccountProvid
   return render(<MemoryRouter initialEntries={[route]}>{games ? <GameSourceContext.Provider value={games}>{page}</GameSourceContext.Provider> : page}</MemoryRouter>)
 }
 
-/** Says when the page asked for the sign-in window, which the shell draws. */
+/** Says when the page asked for the sign-in window, or the what-did-you-pay window, which the shell draws. */
 function SignInProbe() {
-  return useAccount().signInOpen ? <p>sign-in window open</p> : null
+  const account = useAccount()
+  return (
+    <>
+      {account.signInOpen && <p>sign-in window open</p>}
+      {account.pendingAdd && <p>price window open</p>}
+    </>
+  )
 }
 
 describe.skipIf(!present)('the price check counter', () => {
@@ -545,4 +560,181 @@ describe.skipIf(!present)('a box sent to the counter before the account has load
     await type(QUEST_PAL)
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Made-Up Quest' })).toHaveLength(2), { timeout: 1000 })
   }, 8000)
+})
+
+describe.skipIf(!present)('putting boxes on the shelf from the counter', () => {
+  let hit!: ReturnType<typeof pricedCode>
+  beforeAll(() => {
+    hit = pricedCode()
+  })
+
+  beforeEach(() => {
+    resetCache()
+    serveLocalData()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  const copy = (id: string, extra: Partial<CollectionItem> = {}): CollectionItem => ({
+    id,
+    game_id: hit.id,
+    condition: 'cib',
+    added_at: '2026-12-05T00:00:00Z',
+    barcode: null,
+    region: null,
+    ...extra,
+  })
+  const line = async () => (await screen.findByRole('link', { name: hit.title })).closest('li')!
+
+  it('says a game is on the shelf already, and offers another copy rather than the first', async () => {
+    const { backend } = signedInWith([copy('a'), copy('b', { condition: 'loose' })])
+    renderCheck('/check', backend)
+    await type(hit.code)
+    const item = await line()
+    await waitFor(() => expect(item.textContent).toMatch(/On your shelf · Complete ×1, Loose ×1/))
+    expect(within(item).getByRole('button', { name: 'Add another copy' })).toBeDefined()
+  })
+
+  it('adds a copy without stopping to ask what it cost, and a second press adds nothing', async () => {
+    const { backend, state } = signedInWith([])
+    renderCheck('/check', backend)
+    await type(hit.code)
+    const item = await line()
+    fireEvent.click(await within(item).findByRole('button', { name: 'Add to my shelf' }))
+    await waitFor(() => expect(within(item).getByText('Added to your shelf')).toBeDefined())
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
+    expect(state.copiesOf(hit.id)[0]).toMatchObject({ barcode: hit.code, condition: 'cib' })
+    expect(within(item).queryByRole('button', { name: /Add/ })).toBeNull()
+    expect(screen.queryByText('price window open')).toBeNull()
+  })
+
+  it('in shelf mode, gives a scanned box to the copy of it that has no barcode yet', async () => {
+    const { backend, state } = signedInWith([copy('a')])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    const item = await line()
+    await waitFor(() => expect(within(item).getByText('Matched your copy')).toBeDefined())
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
+    expect(state.copiesOf(hit.id)[0]).toMatchObject({ barcode: hit.code })
+  })
+
+  it('in shelf mode, adds a box the shelf does not have, and knows it when it comes round again', async () => {
+    const { backend, state } = signedInWith([])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await waitFor(() => expect(screen.getByText('Added to your shelf')).toBeDefined())
+    await type(hit.code)
+    await waitFor(() => expect(screen.getByText('This box is on your shelf')).toBeDefined())
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
+    expect(state.copiesOf(hit.id)[0]).toMatchObject({ barcode: hit.code })
+  })
+
+  it('in shelf mode, writes a burst one box at a time, so the same box scanned twice is added once', async () => {
+    const { backend, state } = signedInWith([])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await type(hit.code)
+    await waitFor(() => expect(screen.getByText('This box is on your shelf')).toBeDefined())
+    expect(screen.getByText('Added to your shelf')).toBeDefined()
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
+  })
+
+  it('in shelf mode, leaves it to the person when two copies could be the box', async () => {
+    const { backend, state } = signedInWith([copy('a'), copy('b')])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    const item = await line()
+    await waitFor(() => expect(item.textContent).toMatch(/2 copies without a barcode could be this box/))
+    expect(state.copiesOf(hit.id).every((c) => !c.barcode)).toBe(true)
+    expect(within(item).getByRole('button', { name: 'Add another copy' })).toBeDefined()
+  })
+
+  it('undoes the last thing shelf mode wrote, a match or a new copy', async () => {
+    const { backend, state } = signedInWith([copy('a', { serial: null })])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await waitFor(() => expect(screen.getByText('Matched your copy')).toBeDefined())
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last' }))
+    await waitFor(() => expect(state.copiesOf(hit.id)[0].barcode).toBeNull())
+    expect(screen.queryByText('Matched your copy')).toBeNull()
+  })
+
+  it('removes a copy shelf mode added when that is undone', async () => {
+    const { backend, state } = signedInWith([])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await waitFor(() => expect(state.copiesOf(hit.id)).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last' }))
+    await waitFor(() => expect(state.copiesOf(hit.id)).toHaveLength(0))
+    expect(screen.queryByRole('button', { name: 'Undo last' })).toBeNull()
+  })
+
+  it('in shelf mode, says on the line when a new copy could not be written, and keeps the box to add by hand', async () => {
+    const { backend, state, store } = signedInWith([])
+    store.addCopy = async () => {
+      throw new Error('network down')
+    }
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    const item = await line()
+    await waitFor(() => expect(item.textContent).toMatch(/Not saved to your shelf/))
+    expect(within(item).getByRole('button', { name: 'Add to my shelf' })).toBeDefined()
+    expect(state.copiesOf(hit.id)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Undo last' })).toBeNull()
+  })
+
+  it('in shelf mode, says on the line when a match could not be written, and leaves the copy as it was', async () => {
+    const { backend, state, store } = signedInWith([copy('a')])
+    store.updateCopy = async () => {
+      throw new Error('network down')
+    }
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    const item = await line()
+    await waitFor(() => expect(item.textContent).toMatch(/Not saved to your shelf/))
+    expect(state.copiesOf(hit.id)[0].barcode ?? null).toBeNull()
+  })
+
+  it('says on the line when a copy added by hand could not be written', async () => {
+    const { backend, store } = signedInWith([])
+    store.addCopy = async () => {
+      throw new Error('network down')
+    }
+    renderCheck('/check', backend)
+    await type(hit.code)
+    const item = await line()
+    fireEvent.click(await within(item).findByRole('button', { name: 'Add to my shelf' }))
+    await waitFor(() => expect(item.textContent).toMatch(/Not saved to your shelf/))
+    expect(within(item).getByRole('button', { name: 'Add to my shelf' })).toBeDefined()
+  })
+
+  it('keeps the undo when taking it back fails, so it can be tried again', async () => {
+    const { backend, state, store } = signedInWith([])
+    renderCheck('/check', backend)
+    fireEvent.click(await screen.findByRole('button', { name: 'Shelf mode' }))
+    await type(hit.code)
+    await waitFor(() => expect(state.copiesOf(hit.id)).toHaveLength(1))
+    store.removeCopy = async () => {
+      throw new Error('network down')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last' }))
+    expect(await screen.findByText(/The undo was not saved to your shelf/)).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Undo last' })).toBeDefined()
+    expect(screen.getByText('Added to your shelf')).toBeDefined()
+    expect(state.copiesOf(hit.id)).toHaveLength(1)
+  })
+
+  it('offers no shelf mode to someone signed out', async () => {
+    renderCheck('/check')
+    await screen.findByRole('textbox', { name: 'Barcode' })
+    expect(screen.queryByRole('button', { name: 'Shelf mode' })).toBeNull()
+  })
 })

@@ -94,7 +94,7 @@ export type NewCopy = Pick<CollectionItem, 'game_id' | 'condition'> &
 
 /** The fields of a copy a person can change after it is on the shelf. */
 export type CopyPatch = Partial<
-  Pick<CollectionItem, 'condition' | 'paid_cents' | 'acquired_on' | 'notes' | 'sold_cents' | 'sold_on' | 'edition' | 'region' | 'serial'>
+  Pick<CollectionItem, 'condition' | 'paid_cents' | 'acquired_on' | 'notes' | 'sold_cents' | 'sold_on' | 'edition' | 'region' | 'serial' | 'barcode'>
 >
 
 /** The columns a store gains with migration 0006; a write naming them is retried without them on an older store. */
