@@ -10,6 +10,8 @@ import { today } from '@/lib/day'
 import { importFresh } from '@/lib/lazy'
 import { findBarcode, nameHit, useGameSource, useGamesMatching, type KnownGame } from '@/lib/library'
 import { askingFor, counterFigures, foundLine, loadLot, lotCSV, pendingLine, saveLot, shelfFacts, totals, type Figures, type LotItem } from '@/lib/pricecheck'
+import { onShelf, type CollectionItem, type CopyPatch } from '@/lib/shelf'
+import { matchBox, shelfSummary } from '@/lib/shelfmatch'
 import { usePriceIndex } from '@/lib/prices'
 import { CONDITIONS, CONDITION_LABELS, EDITION_LABELS, platformShort, type CatalogFile, type CatalogGame, type Platform } from '@/lib/types'
 import type { ScanDeps } from '@/lib/scanner'
@@ -49,6 +51,14 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   const [pairs, setPairs] = useState<Map<string, string>>(new Map())
   const [params, setParams] = useSearchParams()
   const [cameraOpen, setCameraOpen] = useState(false)
+  // Shelf mode: each named box goes onto the shelf as it is scanned.
+  const [shelfMode, setShelfMode] = useState(false)
+  const shelfModeRef = useRef(shelfMode)
+  shelfModeRef.current = shelfMode
+  // What shelf mode wrote, last first, so the last write can be taken back.
+  const [undo, setUndo] = useState<Undo[]>([])
+  // Lines whose copy is being added by hand, so a second tap adds nothing.
+  const [adding, setAdding] = useState<Set<string>>(() => new Set())
   const [reader, setReader] = useState(readerSeen)
   // Lines whose code is still being looked up, or got no answer: on screen in
   // their place, and never called unknown.
@@ -101,6 +111,79 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
   // and is named when its lookup answers: a burst from a reader loses no box
   // and keeps its order however the answers arrive. A line removed or
   // cleared meanwhile is simply not there to name.
+  // Shelf mode writes one box at a time, against the shelf as this page last
+  // left it, so two boxes of a burst never both claim the same copy.
+  const shelfQueue = useRef<Promise<void>>(Promise.resolve())
+  const written = useRef(new Map<string, CollectionItem>())
+  const shelfNow = useCallback((): CollectionItem[] => {
+    const acc = accountRef.current
+    const copies = new Map<string, CollectionItem>()
+    if (acc.collection.status === 'ready') for (const c of acc.collection.data.values()) if (c.id) copies.set(c.id, c)
+    for (const [id, c] of written.current) copies.set(id, c)
+    return [...copies.values()].filter(onShelf)
+  }, [])
+  const shelve = useCallback(
+    (item: LotItem) => {
+      shelfQueue.current = shelfQueue.current.then(async () => {
+        const acc = accountRef.current
+        if (!item.gameId || !item.code) return
+        const match = matchBox(item.code, item.gameId, item.region, shelfNow())
+        if (match.kind === 'has-box') {
+          update(item.key, { shelf: { status: 'had', copyId: match.copyId } })
+        } else if (match.kind === 'check') {
+          const count = shelfNow().filter((c) => c.game_id === item.gameId && !c.barcode).length
+          update(item.key, { shelf: { status: 'check', reason: match.reason, count } })
+        } else if (match.kind === 'attach') {
+          const copy = shelfNow().find((c) => c.id === match.copyId)!
+          const patch: CopyPatch = { barcode: item.code }
+          if (item.region) patch.region = item.region
+          if (item.serial) patch.serial = item.serial
+          const before: CopyPatch = { barcode: copy.barcode ?? null, region: copy.region ?? null, serial: copy.serial ?? null }
+          if (!(await acc.updateCopy(match.copyId, patch))) return
+          written.current.set(match.copyId, { ...copy, ...patch })
+          update(item.key, { shelf: { status: 'attached', copyId: match.copyId } })
+          setUndo((u) => [{ key: item.key, copyId: match.copyId, before, copy }, ...u])
+        } else {
+          const row = await acc.addCopy(item.gameId, item.condition, { ...shelfFacts(item), quiet: true })
+          if (!row?.id) return
+          written.current.set(row.id, row)
+          update(item.key, { shelf: { status: 'added', copyId: row.id } })
+          setUndo((u) => [{ key: item.key, copyId: row.id! }, ...u])
+        }
+      })
+    },
+    [shelfNow, update],
+  )
+  // Takes back the last write: a match loses the box it was given, a new copy leaves the shelf.
+  async function undoLast() {
+    const [last, ...rest] = undo
+    if (!last) return
+    setUndo(rest)
+    const acc = accountRef.current
+    if (last.before) {
+      if (await acc.updateCopy(last.copyId, last.before)) written.current.set(last.copyId, { ...last.copy!, ...last.before })
+    } else if (await acc.removeCopy(last.copyId)) {
+      written.current.delete(last.copyId)
+    }
+    update(last.key, { shelf: undefined })
+  }
+
+  // A copy added by hand goes on without the what-did-you-pay window, which
+  // would take the next scan into its price field; the line then says so.
+  function addByHand(item: LotItem, gameId: string) {
+    setAdding((a) => new Set(a).add(item.key))
+    void account.addCopy(gameId, item.condition, { ...shelfFacts(item), quiet: true }).then((row) => {
+      setAdding((a) => {
+        const next = new Set(a)
+        next.delete(item.key)
+        return next
+      })
+      if (!row?.id) return
+      written.current.set(row.id, row)
+      update(item.key, { shelf: { status: 'added', copyId: row.id } })
+    })
+  }
+
   const add = useCallback(
     (code: string) => {
       const key = nextKey()
@@ -121,8 +204,10 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
           return next
         })
         if (found.kind === 'hit' && game) {
-          update(key, foundLine(code, found.hit, game))
+          const named = foundLine(code, found.hit, game)
+          update(key, named)
           setNotice(null)
+          if (shelfModeRef.current && status === 'signed-in') shelve({ ...pendingLine(code, key), ...named })
           return
         }
         const shown = formatBarcode(code)
@@ -153,7 +238,7 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
         })
       })()
     },
-    [update, pairsGate, games],
+    [update, pairsGate, games, shelve],
   )
 
   // A reader cannot be seen until it scans; the first scan says it is there.
@@ -271,6 +356,23 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
             </>
           )}
         </div>
+        {signedIn && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button type="button" aria-pressed={shelfMode} className={toggle(shelfMode)} onClick={() => setShelfMode((m) => !m)}>
+              Shelf mode
+            </button>
+            <p className="min-w-0 flex-1 text-[0.7rem]">
+              {shelfMode
+                ? 'On: each box you scan goes onto your shelf, given to a copy you entered without a barcode when there is exactly one.'
+                : 'Turn on to put every box you scan onto your shelf as you go.'}
+            </p>
+            {undo.length > 0 && (
+              <button type="button" className={macButton} onClick={() => void undoLast()}>
+                Undo last
+              </button>
+            )}
+          </div>
+        )}
         {notice && (
           <p role="status" className="mt-2 text-xs font-semibold">
             {notice}
@@ -389,18 +491,16 @@ export function PriceCheck({ scanDeps }: { scanDeps?: ScanDeps } = {}) {
                             note={reference !== null ? `the ${game.region} release's price, for reference` : undefined}
                           />
                         )}
+                        {signedIn && (item.shelf || account.copiesOf(game.id).length > 0) && (
+                          <p className="pixel flex items-center gap-1.5 text-[0.45rem] leading-relaxed text-[var(--heat-hot)] uppercase sm:justify-end">
+                            {item.shelf && item.shelf.status !== 'check' && <CircleCheck className="size-3 shrink-0" aria-hidden />}
+                            {item.shelf ? shelfSays(item.shelf) : `On your shelf · ${shelfSummary(account.copiesOf(game.id))}`}
+                          </p>
+                        )}
                         <div className="flex flex-wrap gap-2 sm:justify-end">
-                        {signedIn && (
-                          <button
-                            type="button"
-                            className={macButton}
-                            onClick={() =>
-                              void account
-                                .addCopy(game.id, item.condition, shelfFacts(item))
-                                .then((row) => row && setNotice(`${game.title} is on your shelf.`))
-                            }
-                          >
-                            Add to my shelf
+                        {signedIn && (!item.shelf || item.shelf.status === 'check') && (
+                          <button type="button" className={macButton} disabled={adding.has(item.key)} onClick={() => addByHand(item, game.id)}>
+                            {account.copiesOf(game.id).length > 0 ? 'Add another copy' : 'Add to my shelf'}
                           </button>
                         )}
                         <button type="button" className={macButton} onClick={() => setLot((l) => l.filter((i) => i.key !== item.key))} aria-label={`Remove ${game.title} from the counter`}>
@@ -445,6 +545,30 @@ function PriceFigures({ label, figures, strong }: { label: string; figures: Figu
       {figures?.landed && <p className="tabular text-[0.65rem] font-semibold text-[var(--heat-warm)]">{figures.landed}</p>}
     </div>
   )
+}
+
+/** A shelf-mode write that can be taken back: the copy matched and what it held before, or a copy added. */
+interface Undo {
+  key: string
+  copyId: string
+  before?: CopyPatch
+  copy?: CollectionItem
+}
+
+/** What a line says about the shelf, once the box was put there or looked for there. */
+function shelfSays(outcome: NonNullable<LotItem['shelf']>): string {
+  switch (outcome.status) {
+    case 'added':
+      return 'Added to your shelf'
+    case 'attached':
+      return 'Matched your copy'
+    case 'had':
+      return 'This box is on your shelf'
+    case 'check':
+      return outcome.reason === 'several'
+        ? `${outcome.count} copies without a barcode could be this box`
+        : 'Your copy without a barcode is of another region'
+  }
 }
 
 /** Why a line has no game yet: still looking, no answer and why, or queued for the scheduled lookup. */

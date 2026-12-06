@@ -16,6 +16,14 @@ import type { CatalogGame, Condition, Edition, PriceEntry } from '@/lib/types'
 
 const LOT_KEY = 'retroheat-check-lot'
 
+/**
+ * A box and the shelf: added as a new copy, given to the copy of it that had
+ * no barcode, found there already, or left for the person to place.
+ */
+export type ShelfOutcome =
+  | { status: 'added' | 'attached' | 'had'; copyId: string }
+  | { status: 'check'; reason: 'several' | 'region'; count: number }
+
 /** One box on the counter. */
 export interface LotItem {
   key: string
@@ -29,6 +37,8 @@ export interface LotItem {
   condition: Condition
   /** The serial the database gives for the box, when it gives one. */
   serial?: string | null
+  /** What putting the box on the shelf did, once it was put there or looked for there. */
+  shelf?: ShelfOutcome
   /** A library game's title, platform and own region, which catalog.json cannot give; null for a catalog game. */
   title?: string | null
   platform?: string | null
