@@ -1,6 +1,6 @@
 {
  "board": "snes",
- "as_of": "2026-12-06",
+ "as_of": "2026-12-07",
  "entries": [
   {
    "id": "chrono-trigger-snes",
@@ -9,17 +9,18 @@
    "headline_condition": "cib",
    "price_cents": 109900,
    "prices": {
-    "loose": 31995,
+    "loose": 30500,
     "cib": 109900
    },
-   "pct_1d": 4.67,
-   "pct_7d": null,
+   "pct_1d": 0,
+   "pct_7d": 2.33,
    "pct_30d": null,
-   "score": 4.67,
+   "score": 2.33,
    "spark": [
     104999,
     104999,
-    104999
+    104999,
+    107450
    ]
   },
   {
@@ -27,19 +28,41 @@
    "title": "Final Fantasy III",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 35511,
+   "price_cents": 37000,
    "prices": {
-    "loose": 12350,
-    "cib": 35511
+    "loose": 12000,
+    "cib": 37000
    },
-   "pct_1d": 1.4,
-   "pct_7d": null,
+   "pct_1d": 4.19,
+   "pct_7d": 0.7,
    "pct_30d": null,
-   "score": 1.4,
+   "score": 0.7,
    "spark": [
     35021,
     35021,
-    35021
+    35021,
+    35266
+   ]
+  },
+  {
+   "id": "zelda-a-link-to-the-past-snes",
+   "title": "The Legend of Zelda: A Link to the Past",
+   "platform": "snes",
+   "headline_condition": "cib",
+   "price_cents": 29999,
+   "prices": {
+    "loose": 5000,
+    "cib": 29999
+   },
+   "pct_1d": 0,
+   "pct_7d": 0.33,
+   "pct_30d": null,
+   "score": 0.33,
+   "spark": [
+    29900,
+    29950,
+    29999,
+    29999
    ]
   },
   {
@@ -52,14 +75,15 @@
     "loose": 2399,
     "cib": 8999
    },
-   "pct_1d": 1.12,
-   "pct_7d": null,
+   "pct_1d": 0,
+   "pct_7d": 0.01,
    "pct_30d": null,
-   "score": 1.12,
+   "score": 0.01,
    "spark": [
     8998,
     8949,
-    8998
+    8998,
+    8999
    ]
   },
   {
@@ -73,10 +97,11 @@
     "cib": 300000
    },
    "pct_1d": 0,
-   "pct_7d": null,
+   "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    300000,
     300000,
     300000,
     300000
@@ -92,54 +117,14 @@
     "loose": 8000
    },
    "pct_1d": 0,
-   "pct_7d": null,
+   "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    8000,
     8000,
     8000,
     8000
-   ]
-  },
-  {
-   "id": "super-castlevania-iv-snes",
-   "title": "Super Castlevania IV",
-   "platform": "snes",
-   "headline_condition": "cib",
-   "price_cents": 22549,
-   "prices": {
-    "loose": 8499,
-    "cib": 22549,
-    "new": 55369
-   },
-   "pct_1d": 0,
-   "pct_7d": null,
-   "pct_30d": null,
-   "score": 0,
-   "spark": [
-    22999,
-    22774,
-    22549
-   ]
-  },
-  {
-   "id": "super-mario-rpg-snes",
-   "title": "Super Mario RPG",
-   "platform": "snes",
-   "headline_condition": "cib",
-   "price_cents": 27495,
-   "prices": {
-    "loose": 7304,
-    "cib": 27495
-   },
-   "pct_1d": 0,
-   "pct_7d": null,
-   "pct_30d": null,
-   "score": 0,
-   "spark": [
-    27497,
-    27496,
-    27495
    ]
   },
   {
@@ -147,15 +132,16 @@
    "title": "Super Mario World",
    "platform": "snes",
    "headline_condition": "loose",
-   "price_cents": 1995,
+   "price_cents": 1999,
    "prices": {
-    "loose": 1995
+    "loose": 1999
    },
-   "pct_1d": 0,
-   "pct_7d": null,
+   "pct_1d": 0.2,
+   "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    1995,
     1995,
     1995,
     1995
@@ -168,37 +154,39 @@
    "headline_condition": "cib",
    "price_cents": 39999,
    "prices": {
-    "loose": 10100,
+    "loose": 10020,
     "cib": 39999
    },
    "pct_1d": 0,
-   "pct_7d": null,
+   "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    39999,
     39999,
     39999,
     39999
    ]
   },
   {
-   "id": "zelda-a-link-to-the-past-snes",
-   "title": "The Legend of Zelda: A Link to the Past",
+   "id": "super-mario-rpg-snes",
+   "title": "Super Mario RPG",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 29999,
+   "price_cents": 26500,
    "prices": {
-    "loose": 5000,
-    "cib": 29999
+    "loose": 7304,
+    "cib": 26500
    },
-   "pct_1d": 0,
-   "pct_7d": null,
+   "pct_1d": -3.62,
+   "pct_7d": -0.01,
    "pct_30d": null,
-   "score": 0,
+   "score": -0.01,
    "spark": [
-    29900,
-    29950,
-    29999
+    27497,
+    27496,
+    27495,
+    27495
    ]
   },
   {
@@ -206,19 +194,20 @@
    "title": "Donkey Kong Country",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 9571,
+   "price_cents": 9586,
    "prices": {
     "loose": 2199,
-    "cib": 9571
+    "cib": 9586
    },
-   "pct_1d": -0.31,
-   "pct_7d": null,
+   "pct_1d": 0.16,
+   "pct_7d": -0.07,
    "pct_30d": null,
-   "score": -0.31,
+   "score": -0.07,
    "spark": [
     9601,
     9601,
-    9601
+    9601,
+    9594
    ]
   },
   {
@@ -231,14 +220,37 @@
     "loose": 4499,
     "cib": 16500
    },
-   "pct_1d": -2.94,
-   "pct_7d": null,
+   "pct_1d": 0,
+   "pct_7d": -1.46,
    "pct_30d": null,
-   "score": -2.94,
+   "score": -1.46,
    "spark": [
     16999,
     16999,
-    16999
+    16999,
+    16750
+   ]
+  },
+  {
+   "id": "super-castlevania-iv-snes",
+   "title": "Super Castlevania IV",
+   "platform": "snes",
+   "headline_condition": "cib",
+   "price_cents": 22549,
+   "prices": {
+    "loose": 7695,
+    "cib": 22549,
+    "new": 55369
+   },
+   "pct_1d": 0,
+   "pct_7d": -1.96,
+   "pct_30d": null,
+   "score": -1.96,
+   "spark": [
+    22999,
+    22774,
+    22549,
+    22549
    ]
   }
  ]
