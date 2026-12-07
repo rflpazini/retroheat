@@ -11,18 +11,25 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 10020,
+     "median_cents": 10745,
      "mode_cents": 10000,
-     "q1_cents": 9500,
-     "q3_cents": 11975,
-     "n": 44
+     "q1_cents": 9900,
+     "q3_cents": 14000,
+     "n": 42
     },
     "cib": {
-     "median_cents": 39999,
+     "median_cents": 40000,
      "mode_cents": 40000,
-     "q1_cents": 33999,
-     "q3_cents": 51499,
-     "n": 21
+     "q1_cents": 34999,
+     "q3_cents": 49999,
+     "n": 22
+    },
+    "new": {
+     "median_cents": 334800,
+     "mode_cents": 450000,
+     "q1_cents": 119800,
+     "q3_cents": 450000,
+     "n": 4
     }
    },
    "pct_1d": 0,
@@ -52,11 +59,11 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 30500,
+     "median_cents": 30000,
      "mode_cents": 30000,
-     "q1_cents": 27499,
-     "q3_cents": 40000,
-     "n": 30
+     "q1_cents": 25750,
+     "q3_cents": 38500,
+     "n": 33
     },
     "cib": {
      "median_cents": 109900,
@@ -74,7 +81,7 @@
      30000,
      30749,
      31497,
-     30999
+     30749
     ],
     "cib": [
      104999,
@@ -104,7 +111,7 @@
      "mode_cents": 300000,
      "q1_cents": 220000,
      "q3_cents": 340000,
-     "n": 11
+     "n": 10
     }
    },
    "pct_1d": 0,
@@ -134,14 +141,14 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 1999,
+     "median_cents": 1995,
      "mode_cents": 2000,
-     "q1_cents": 1600,
-     "q3_cents": 2300,
-     "n": 167
+     "q1_cents": 1607,
+     "q3_cents": 2350,
+     "n": 169
     }
    },
-   "pct_1d": 0.2,
+   "pct_1d": 0,
    "pct_7d": 0,
    "pct_30d": null,
    "sparks": {
@@ -164,20 +171,20 @@
     "loose": {
      "median_cents": 5000,
      "mode_cents": 5000,
-     "q1_cents": 4799,
+     "q1_cents": 4650,
      "q3_cents": 5999,
-     "n": 94
+     "n": 93
     },
     "cib": {
-     "median_cents": 29999,
+     "median_cents": 29935,
      "mode_cents": 35000,
-     "q1_cents": 24720,
-     "q3_cents": 40999,
-     "n": 42
+     "q1_cents": 23860,
+     "q3_cents": 40000,
+     "n": 44
     }
    },
-   "pct_1d": 0,
-   "pct_7d": 0.33,
+   "pct_1d": -0.21,
+   "pct_7d": 0.22,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -190,7 +197,7 @@
      29900,
      29950,
      29999,
-     29999
+     29967
     ]
    },
    "stale": false,
@@ -207,18 +214,18 @@
      "mode_cents": 2000,
      "q1_cents": 1999,
      "q3_cents": 2500,
-     "n": 140
+     "n": 138
     },
     "cib": {
-     "median_cents": 9586,
+     "median_cents": 10000,
      "mode_cents": 10000,
-     "q1_cents": 7000,
-     "q3_cents": 11155,
-     "n": 18
+     "q1_cents": 8498,
+     "q3_cents": 15372,
+     "n": 20
     }
    },
-   "pct_1d": 0.16,
-   "pct_7d": -0.07,
+   "pct_1d": 4.48,
+   "pct_7d": 0,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -231,7 +238,7 @@
      9601,
      9601,
      9601,
-     9594
+     9601
     ]
    },
    "stale": false,
@@ -244,21 +251,21 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 12000,
+     "median_cents": 12175,
      "mode_cents": 9000,
-     "q1_cents": 9400,
+     "q1_cents": 9500,
      "q3_cents": 16500,
-     "n": 47
+     "n": 46
     },
     "cib": {
-     "median_cents": 37000,
-     "mode_cents": 35000,
-     "q1_cents": 29999,
-     "q3_cents": 46999,
-     "n": 38
+     "median_cents": 38199,
+     "mode_cents": 40000,
+     "q1_cents": 30750,
+     "q3_cents": 48750,
+     "n": 40
     }
    },
-   "pct_1d": 4.19,
+   "pct_1d": 7.57,
    "pct_7d": 0.7,
    "pct_30d": null,
    "sparks": {
@@ -285,21 +292,21 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 7304,
+     "median_cents": 7295,
      "mode_cents": 7000,
      "q1_cents": 6499,
      "q3_cents": 8999,
-     "n": 94
+     "n": 95
     },
     "cib": {
-     "median_cents": 26500,
+     "median_cents": 26000,
      "mode_cents": 25000,
-     "q1_cents": 23872,
-     "q3_cents": 31899,
-     "n": 41
+     "q1_cents": 23745,
+     "q3_cents": 30799,
+     "n": 42
     }
    },
-   "pct_1d": -3.62,
+   "pct_1d": -5.44,
    "pct_7d": -0.01,
    "pct_30d": null,
    "sparks": {
@@ -307,7 +314,7 @@
      7000,
      7050,
      7100,
-     7202
+     7198
     ],
     "cib": [
      27497,
@@ -328,20 +335,20 @@
     "loose": {
      "median_cents": 4499,
      "mode_cents": 4500,
-     "q1_cents": 3655,
-     "q3_cents": 5165,
-     "n": 92
+     "q1_cents": 3700,
+     "q3_cents": 5000,
+     "n": 90
     },
     "cib": {
-     "median_cents": 16500,
+     "median_cents": 16750,
      "mode_cents": 16000,
-     "q1_cents": 14000,
+     "q1_cents": 15000,
      "q3_cents": 26999,
-     "n": 31
+     "n": 30
     }
    },
-   "pct_1d": 0,
-   "pct_7d": -1.46,
+   "pct_1d": 1.52,
+   "pct_7d": -0.73,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -354,7 +361,7 @@
      16999,
      16999,
      16999,
-     16750
+     16875
     ]
    },
    "stale": false,
@@ -367,27 +374,21 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 7695,
+     "median_cents": 6673,
      "mode_cents": 6000,
-     "q1_cents": 6000,
-     "q3_cents": 12745,
-     "n": 24
+     "q1_cents": 5999,
+     "q3_cents": 12499,
+     "n": 27
     },
     "cib": {
-     "median_cents": 22549,
+     "median_cents": 22099,
      "mode_cents": 25000,
-     "q1_cents": 18000,
+     "q1_cents": 17500,
      "q3_cents": 29900,
-     "n": 34
-    },
-    "new": {
-     "median_cents": 55369,
-     "q1_cents": 44769,
-     "q3_cents": 190450,
-     "n": 4
+     "n": 35
     }
    },
-   "pct_1d": 0,
+   "pct_1d": -2,
    "pct_7d": -1.96,
    "pct_30d": null,
    "sparks": {
@@ -395,7 +396,7 @@
      6739,
      6761,
      6782,
-     7239
+     6761
     ],
     "cib": [
      22999,
@@ -404,7 +405,6 @@
      22549
     ],
     "new": [
-     55369,
      55369,
      55369,
      55369
@@ -421,10 +421,10 @@
    "prices": {
     "loose": {
      "median_cents": 2399,
-     "mode_cents": 2500,
+     "mode_cents": 2000,
      "q1_cents": 1999,
-     "q3_cents": 2788,
-     "n": 119
+     "q3_cents": 2800,
+     "n": 121
     },
     "cib": {
      "median_cents": 8999,
@@ -462,10 +462,10 @@
    "prices": {
     "loose": {
      "median_cents": 8000,
-     "mode_cents": 8000,
+     "mode_cents": 7500,
      "q1_cents": 7495,
      "q3_cents": 9999,
-     "n": 30
+     "n": 31
     }
    },
    "pct_1d": 0,
