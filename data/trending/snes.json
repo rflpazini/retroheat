@@ -1,6 +1,6 @@
 {
  "board": "snes",
- "as_of": "2026-12-07",
+ "as_of": "2026-12-08",
  "entries": [
   {
    "id": "chrono-trigger-snes",
@@ -13,14 +13,15 @@
     "cib": 109900
    },
    "pct_1d": 0,
-   "pct_7d": 2.33,
+   "pct_7d": 4.67,
    "pct_30d": null,
-   "score": 2.33,
+   "score": 4.67,
    "spark": [
     104999,
     104999,
     104999,
-    107450
+    107450,
+    109900
    ]
   },
   {
@@ -28,20 +29,21 @@
    "title": "Final Fantasy III",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 38199,
+   "price_cents": 36000,
    "prices": {
-    "loose": 12175,
-    "cib": 38199
+    "loose": 12000,
+    "cib": 36000
    },
-   "pct_1d": 7.57,
-   "pct_7d": 0.7,
+   "pct_1d": -5.76,
+   "pct_7d": 1.4,
    "pct_30d": null,
-   "score": 0.7,
+   "score": 1.4,
    "spark": [
     35021,
     35021,
     35021,
-    35266
+    35266,
+    35511
    ]
   },
   {
@@ -49,41 +51,21 @@
    "title": "The Legend of Zelda: A Link to the Past",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 29935,
+   "price_cents": 29997,
    "prices": {
     "loose": 5000,
-    "cib": 29935
+    "cib": 29997
    },
-   "pct_1d": -0.21,
-   "pct_7d": 0.22,
+   "pct_1d": 0.21,
+   "pct_7d": 0.32,
    "pct_30d": null,
-   "score": 0.22,
+   "score": 0.32,
    "spark": [
     29900,
     29950,
     29999,
-    29967
-   ]
-  },
-  {
-   "id": "street-fighter-ii-turbo-snes",
-   "title": "Street Fighter II Turbo",
-   "platform": "snes",
-   "headline_condition": "cib",
-   "price_cents": 8999,
-   "prices": {
-    "loose": 2399,
-    "cib": 8999
-   },
-   "pct_1d": 0,
-   "pct_7d": 0.01,
-   "pct_30d": null,
-   "score": 0.01,
-   "spark": [
-    8998,
-    8949,
-    8998,
-    8999
+    29967,
+    29997
    ]
   },
   {
@@ -91,16 +73,17 @@
    "title": "Donkey Kong Country",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 10000,
+   "price_cents": 9999,
    "prices": {
     "loose": 2199,
-    "cib": 10000
+    "cib": 9999
    },
-   "pct_1d": 4.48,
+   "pct_1d": -0.01,
    "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    9601,
     9601,
     9601,
     9601,
@@ -125,6 +108,7 @@
     300000,
     300000,
     300000,
+    300000,
     300000
    ]
   },
@@ -133,15 +117,16 @@
    "title": "Kirby Super Star",
    "platform": "snes",
    "headline_condition": "loose",
-   "price_cents": 8000,
+   "price_cents": 8021,
    "prices": {
-    "loose": 8000
+    "loose": 8021
    },
-   "pct_1d": 0,
+   "pct_1d": 0.26,
    "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    8000,
     8000,
     8000,
     8000,
@@ -149,19 +134,42 @@
    ]
   },
   {
-   "id": "super-mario-world-snes",
-   "title": "Super Mario World",
+   "id": "street-fighter-ii-turbo-snes",
+   "title": "Street Fighter II Turbo",
    "platform": "snes",
-   "headline_condition": "loose",
-   "price_cents": 1995,
+   "headline_condition": "cib",
+   "price_cents": 8998,
    "prices": {
-    "loose": 1995
+    "loose": 2399,
+    "cib": 8998
    },
-   "pct_1d": 0,
+   "pct_1d": -0.01,
    "pct_7d": 0,
    "pct_30d": null,
    "score": 0,
    "spark": [
+    8998,
+    8949,
+    8998,
+    8999,
+    8998
+   ]
+  },
+  {
+   "id": "super-mario-world-snes",
+   "title": "Super Mario World",
+   "platform": "snes",
+   "headline_condition": "loose",
+   "price_cents": 1999,
+   "prices": {
+    "loose": 1999
+   },
+   "pct_1d": 0.2,
+   "pct_7d": 0,
+   "pct_30d": null,
+   "score": 0,
+   "spark": [
+    1995,
     1995,
     1995,
     1995,
@@ -175,7 +183,7 @@
    "headline_condition": "cib",
    "price_cents": 40000,
    "prices": {
-    "loose": 10745,
+    "loose": 10039,
     "cib": 40000,
     "new": 334800
    },
@@ -187,6 +195,7 @@
     39999,
     39999,
     39999,
+    39999,
     39999
    ]
   },
@@ -195,18 +204,19 @@
    "title": "Super Mario RPG",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 26000,
+   "price_cents": 26250,
    "prices": {
-    "loose": 7295,
-    "cib": 26000
+    "loose": 7000,
+    "cib": 26250
    },
-   "pct_1d": -5.44,
+   "pct_1d": 0.96,
    "pct_7d": -0.01,
    "pct_30d": null,
    "score": -0.01,
    "spark": [
     27497,
     27496,
+    27495,
     27495,
     27495
    ]
@@ -221,15 +231,16 @@
     "loose": 4499,
     "cib": 16750
    },
-   "pct_1d": 1.52,
-   "pct_7d": -0.73,
+   "pct_1d": 0,
+   "pct_7d": -1.46,
    "pct_30d": null,
-   "score": -0.73,
+   "score": -1.46,
    "spark": [
     16999,
     16999,
     16999,
-    16875
+    16875,
+    16750
    ]
   },
   {
@@ -237,18 +248,19 @@
    "title": "Super Castlevania IV",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 22099,
+   "price_cents": 22549,
    "prices": {
     "loose": 6673,
-    "cib": 22099
+    "cib": 22549
    },
-   "pct_1d": -2,
+   "pct_1d": 2.04,
    "pct_7d": -1.96,
    "pct_30d": null,
    "score": -1.96,
    "spark": [
     22999,
     22774,
+    22549,
     22549,
     22549
    ]
