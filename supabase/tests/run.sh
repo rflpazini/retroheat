@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Apply the library migration to a throwaway Postgres and run its checks.
+# Apply the library and hunt migrations to a throwaway Postgres and run their checks.
 #
 # Needs Docker. Starts postgres:<version> (the major version Supabase runs),
-# applies stub.sql (the parts of Supabase the migration relies on, its
-# default privileges included), then 0009_library.sql, then the checks, and
-# removes the container. Nothing touches the real project.
+# applies stub.sql (the parts of Supabase the migrations rely on, its
+# default privileges included), then 0009_library.sql and 0010_hunt.sql,
+# then their checks, and removes the container. Nothing touches the real project.
 #
 # Usage: supabase/tests/run.sh [postgres-major-version]
 set -euo pipefail
@@ -28,3 +28,5 @@ run() { docker exec -i "$name" psql -U postgres -v ON_ERROR_STOP=1 -q -X "$@"; }
 run < "$here/stub.sql"
 run < "$here/../migrations/0009_library.sql"
 run -t < "$here/0009_library_test.sql"
+run < "$here/../migrations/0010_hunt.sql"
+run -t < "$here/0010_hunt_test.sql"
