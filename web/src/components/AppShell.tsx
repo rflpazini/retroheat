@@ -168,7 +168,6 @@ const titles: Record<string, string> = {
   '/saved': 'Saved games',
   '/collection': 'My collection',
   '/check': 'Price check',
-  '/caca': 'Caça',
 }
 
 /**
@@ -211,11 +210,15 @@ function Shell() {
   )
   useWedge(scanAnywhere, !account.scanOpen && location.pathname !== '/check')
 
+  // The hunt panel is named only to its members; anyone else gets the
+  // header any unknown address gets.
   const title =
-    titles[location.pathname] ??
-    (location.pathname.startsWith('/p/')
-      ? (PLATFORM_LABELS[location.pathname.slice(3) as keyof typeof PLATFORM_LABELS] ?? 'Board')
-      : 'Game')
+    location.pathname === '/caca' && account.hunter
+      ? 'Caça'
+      : (titles[location.pathname] ??
+        (location.pathname.startsWith('/p/')
+          ? (PLATFORM_LABELS[location.pathname.slice(3) as keyof typeof PLATFORM_LABELS] ?? 'Board')
+          : 'Game'))
 
   /*
     From the large breakpoint the desktop is one screen, as a desktop is: the

@@ -56,6 +56,13 @@ function renderAt(backend: ShelfBackend, at = '/caca') {
 const list = () => screen.findByRole('list', { name: 'Anúncios' })
 const rowNames = (ul: HTMLElement) => within(ul).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))
 const huntLinks = () => screen.queryAllByRole('link', { name: /caça/i })
+const headings = () => screen.queryAllByRole('heading', { level: 1 }).map((h) => h.textContent)
+/** A promise and the function that settles it. */
+function gate() {
+  let open = () => {}
+  const shut = new Promise<void>((r) => (open = r))
+  return { shut, open }
+}
 
 beforeEach(() => {
   resetCache()
@@ -74,6 +81,9 @@ describe('the hunt panel stays shut to anyone not let in', () => {
     expect(await screen.findByText('Page not found', { selector: 'p' })).toBeDefined()
     expect(huntLinks()).toHaveLength(0)
     expect(document.body.textContent).not.toContain(original.title)
+    // Not even the window header names it.
+    expect(headings().join(' ')).not.toMatch(/caça/i)
+    expect(document.body.textContent).not.toMatch(/caça/i)
   })
 
   it('answers a signed-out visitor the same way', async () => {
@@ -91,6 +101,46 @@ describe('the hunt panel stays shut to anyone not let in', () => {
   })
 })
 
+describe('a member is not shut out by a bad connection', () => {
+  it('asks again when the membership question fails on the wire', async () => {
+    const { backend } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntFlaky: 1 })
+    renderAt(backend)
+    expect(rowNames(await screen.findByRole('list', { name: 'Anúncios' }, { timeout: 4000 }))).toEqual([original.title])
+  })
+
+  it('asks only once more, then keeps the panel hidden for the visit', async () => {
+    const { backend } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntFlaky: 2 })
+    renderAt(backend)
+    expect(await screen.findByText('Page not found', { selector: 'p' }, { timeout: 4000 })).toBeDefined()
+    expect(document.body.textContent).not.toContain(original.title)
+  })
+
+  it('keeps the listings on screen when a read fails', async () => {
+    const hold = gate()
+    const { backend, state } = memoryBackend({
+      user: testUser,
+      hunters: [testUser.id],
+      hunt: [original],
+      huntHold: hold.shut,
+      huntReadFail: true,
+    })
+    renderAt(backend)
+    await waitFor(() => expect(state.huntLive).toBe(1))
+    const arrived = listing({ id: 'olx:1000000009', title: 'Test Kart 64 CIB', first_seen_at: '2026-12-16T12:00:00Z' })
+    act(() => state.pushHunt(arrived))
+    await waitFor(async () => expect(rowNames(await list())).toEqual([arrived.title]))
+    await act(async () => hold.open())
+    expect(rowNames(await list())).toEqual([arrived.title])
+    expect(document.body.textContent).not.toContain('Não deu para ler os anúncios')
+  })
+
+  it('says so when the read fails and there is nothing to show', async () => {
+    const { backend } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntReadFail: true })
+    renderAt(backend)
+    expect(await screen.findByText('Não deu para ler os anúncios', { selector: 'p' })).toBeDefined()
+  })
+})
+
 describe('a member hunts', () => {
   it('finds the panel in the sidebar and sees the listings, copies hidden until asked for', async () => {
     const { backend } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original, copy] })
@@ -101,6 +151,7 @@ describe('a member hunts', () => {
 
     const ul = await list()
     expect(rowNames(ul)).toEqual([original.title])
+    expect(headings().join(' ')).toMatch(/caça/i)
     const row = within(ul).getByRole('listitem', { name: original.title })
     const out = within(row).getByRole('link', { name: original.title })
     expect(out.getAttribute('href')).toBe(original.url)
@@ -147,7 +198,7 @@ describe('a member hunts', () => {
     const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original] })
     renderAt(backend)
     await list()
-    expect(state.huntWatchers).toBe(1)
+    await waitFor(() => expect(state.huntLive).toBe(1))
 
     const arrived = listing({ id: 'olx:1000000009', title: 'Test Kart 64 CIB', price_cents: 20000, first_seen_at: '2026-12-16T12:00:00Z' })
     act(() => state.pushHunt(arrived))
@@ -165,24 +216,66 @@ describe('a member hunts', () => {
   })
 
   it('keeps a listing that arrives while the first read is still on its way', async () => {
-    let release = () => {}
-    const huntHold = new Promise<void>((r) => (release = r))
-    const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntHold })
+    const hold = gate()
+    const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntHold: hold.shut })
     renderAt(backend)
-    await waitFor(() => expect(state.huntWatchers).toBe(1))
+    await waitFor(() => expect(state.huntLive).toBe(1))
     const arrived = listing({ id: 'olx:1000000009', title: 'Test Kart 64 CIB', first_seen_at: '2026-12-16T12:00:00Z' })
     act(() => state.pushHunt(arrived))
-    await act(async () => release())
+    await act(async () => hold.open())
     await waitFor(async () => expect(rowNames(await list())).toEqual([arrived.title, original.title]))
+  })
+
+  it('does not bring back a listing retired while the first read is still on its way', async () => {
+    const hold = gate()
+    const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntHold: hold.shut })
+    renderAt(backend)
+    await waitFor(() => expect(state.huntLive).toBe(1))
+    // The read already holds it as active; the collector retires it now.
+    act(() => state.pushHunt({ ...original, active: false }))
+    await act(async () => hold.open())
+    expect(await screen.findByText(/Nenhum anúncio ainda/)).toBeDefined()
+    expect(document.body.textContent).not.toContain(original.title)
+  })
+
+  it('does not call an old listing new when a change to it beats the first read', async () => {
+    const hold = gate()
+    const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntHold: hold.shut })
+    renderAt(backend)
+    await waitFor(() => expect(state.huntLive).toBe(1))
+    act(() => state.pushHunt({ ...original, price_cents: 12000, last_seen_at: '2026-12-16T12:30:00Z' }))
+    await act(async () => hold.open())
+    const ul = await list()
+    await waitFor(() => expect(within(ul).getByRole('listitem', { name: original.title }).textContent).toContain('R$ 120'))
+    expect(within(ul).getByRole('listitem', { name: original.title }).textContent).not.toContain('Novo')
+    expect(document.body.textContent).not.toContain('novos')
+  })
+
+  it('reads again once the channel joins, so nothing written before the join is missed', async () => {
+    const join = gate()
+    const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original], huntJoin: join.shut })
+    renderAt(backend)
+    expect(rowNames(await list())).toEqual([original.title])
+    expect(state.huntLive).toBe(0)
+    // Written after the first read and before the join: no one hears it live.
+    const arrived = listing({ id: 'olx:1000000009', title: 'Test Kart 64 CIB', first_seen_at: '2026-12-16T12:00:00Z' })
+    act(() => state.pushHunt(arrived))
+    expect(rowNames(await list())).toEqual([original.title])
+    await act(async () => join.open())
+    const ul = await list()
+    await waitFor(() => expect(rowNames(ul)).toEqual([arrived.title, original.title]))
+    expect(within(ul).getByRole('listitem', { name: arrived.title }).textContent).toContain('Novo')
   })
 
   it('stops listening when the panel closes', async () => {
     const { backend, state } = memoryBackend({ user: testUser, hunters: [testUser.id], hunt: [original] })
     const { unmount } = renderAt(backend)
     await list()
+    await waitFor(() => expect(state.huntLive).toBe(1))
     expect(state.huntWatchers).toBe(1)
     unmount()
     expect(state.huntWatchers).toBe(0)
+    expect(state.huntLive).toBe(0)
   })
 
   it('remembers the filters on this device', async () => {

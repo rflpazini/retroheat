@@ -10,6 +10,7 @@ import {
   reais,
   reasonText,
   saveFilters,
+  visibleListings,
   type HuntFilters,
   type ShelfView,
 } from './hunt'
@@ -84,25 +85,53 @@ describe('matches', () => {
 describe('mergeListings', () => {
   it('puts a new listing first and replaces one seen again', () => {
     const old = listing({ id: 'olx:1', first_seen_at: '2026-12-16T10:00:00Z', price_cents: 20000 })
-    const repriced = { ...old, price_cents: 15000 }
+    const repriced = { ...old, price_cents: 15000, last_seen_at: '2026-12-16T12:30:00Z' }
     const fresh = listing({ id: 'olx:2', first_seen_at: '2026-12-16T11:00:00Z' })
     const merged = mergeListings([old], [repriced, fresh])
     expect(merged.map((l) => l.id)).toEqual(['olx:2', 'olx:1'])
     expect(merged[1]!.price_cents).toBe(15000)
   })
 
-  it('drops a listing that is no longer active', () => {
+  it('never lets an older copy replace a newer one, whichever arrives last', () => {
+    // A read that left before an update and lands after it.
+    const newer = listing({ id: 'olx:1', price_cents: 15000, last_seen_at: '2026-12-16T12:30:00Z' })
+    const older = { ...newer, price_cents: 20000, last_seen_at: '2026-12-16T12:00:00Z' }
+    expect(mergeListings([newer], [older])[0]!.price_cents).toBe(15000)
+    expect(mergeListings([older], [newer])[0]!.price_cents).toBe(15000)
+  })
+
+  it('takes the incoming copy when both were seen at the same moment', () => {
+    // The collector retires a listing without touching last_seen_at, so the
+    // retirement and the copy it retires tie: the live one is incoming.
     const l = listing({ id: 'olx:1' })
-    expect(mergeListings([l], [{ ...l, active: false }])).toEqual([])
+    const retired = { ...l, active: false }
+    expect(mergeListings([l], [retired])[0]!.active).toBe(false)
+    expect(mergeListings([retired], [l])[0]!.active).toBe(true)
+  })
+
+  it('keeps a retired listing, so a late copy of it cannot bring it back', () => {
+    const l = listing({ id: 'olx:1' })
+    const held = mergeListings([], [{ ...l, active: false }])
+    expect(held).toHaveLength(1)
+    // The read that started before the retirement lands now: it is held, the
+    // retirement is what is on screen.
+    expect(visibleListings(mergeListings([l], held))).toEqual([])
+  })
+})
+
+describe('visibleListings', () => {
+  it('leaves out retired listings', () => {
+    const l = listing({ id: 'olx:1' })
+    expect(visibleListings([l, { ...l, id: 'olx:2', active: false }]).map((x) => x.id)).toEqual(['olx:1'])
   })
 
   it('keeps at most HUNT_LIMIT, newest first', () => {
     const many = Array.from({ length: HUNT_LIMIT + 5 }, (_, i) =>
       listing({ id: `olx:${i}`, first_seen_at: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString() }),
     )
-    const merged = mergeListings([], many)
-    expect(merged).toHaveLength(HUNT_LIMIT)
-    expect(merged[0]!.id).toBe(`olx:${HUNT_LIMIT + 4}`)
+    const shown = visibleListings(mergeListings([], many))
+    expect(shown).toHaveLength(HUNT_LIMIT)
+    expect(shown[0]!.id).toBe(`olx:${HUNT_LIMIT + 4}`)
   })
 })
 

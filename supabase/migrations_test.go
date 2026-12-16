@@ -219,8 +219,27 @@ func TestTheHuntTablesOpenOnlyToMembers(t *testing.T) {
 	case grant < revoke:
 		t.Error("select granted before the revoke")
 	}
-	if n := len(regexp.MustCompile(`\bgrant [^;]* on table `).FindAllString(flat, -1)); n != 1 {
-		t.Errorf("%d table grants, want only the select", n)
+	// Every grant in the file, whatever its form ("on table x", "on x", "on
+	// all tables in schema public"), is one of these two and nothing else.
+	// CI runs only this test, not supabase/tests, so it must catch a stray
+	// grant on its own.
+	grants := regexp.MustCompile(`\bgrant\s[^;]*;`).FindAllString(flat, -1)
+	wantGrants := []string{
+		"grant select on table " + tableList + " to authenticated;",
+		"grant execute on function public.is_hunter() to authenticated;",
+	}
+	if !slices.Equal(grants, wantGrants) {
+		t.Errorf("grants = %q, want only %q", grants, wantGrants)
+	}
+	for _, banned := range []string{"disable row level security", "alter default privileges"} {
+		if strings.Contains(flat, banned) {
+			t.Errorf("the migration must not %s", banned)
+		}
+	}
+	// Realtime sends a delete to every subscriber, member or not, so the
+	// collector, the only writer, must not be able to delete a listing.
+	if !strings.Contains(flat, "revoke delete, truncate on table public.hunt_listings from service_role;") {
+		t.Error("delete and truncate on hunt_listings not revoked from service_role")
 	}
 	policies := regexp.MustCompile(`create policy "[^"]*" on public\.(\w+) for (\w+) using \(([^;]*)\);`).FindAllStringSubmatch(flat, -1)
 	wantPolicies := [][3]string{

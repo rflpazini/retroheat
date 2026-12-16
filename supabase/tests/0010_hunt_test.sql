@@ -162,6 +162,36 @@ begin
   end if;
 end $$;
 
+-- 6. The collector, as the service role: it writes and retires listings and
+-- never deletes one, because a delete would reach non-members over Realtime.
+do $$
+declare p text;
+begin
+  foreach p in array array['SELECT', 'INSERT', 'UPDATE'] loop
+    if not has_table_privilege('service_role', 'public.hunt_listings', p) then
+      raise exception 'FAIL: service_role lacks % on hunt_listings', p;
+    end if;
+  end loop;
+  foreach p in array array['DELETE', 'TRUNCATE'] loop
+    if has_table_privilege('service_role', 'public.hunt_listings', p) then
+      raise exception 'FAIL: service_role has % on hunt_listings', p;
+    end if;
+  end loop;
+end $$;
+set local role service_role;
+insert into public.hunt_listings (id, source, url, title)
+  values ('olx:1000000099', 'olx', 'https://sp.olx.com.br/anuncio-teste-99', 'Test retired listing');
+update public.hunt_listings set active = false where id = 'olx:1000000099';
+do $$
+begin
+  begin
+    delete from public.hunt_listings where id = 'olx:1000000099';
+    raise exception 'FAIL: the service role deleted a listing';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
 select '0010 hunt: all checks passed' as result;
 
 rollback;

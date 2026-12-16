@@ -15,6 +15,7 @@ import {
   reais,
   reasonText,
   saveFilters,
+  visibleListings,
   type HuntFilters,
   type HuntListing,
   type ShelfView,
@@ -68,24 +69,50 @@ function HuntPanel() {
 
   useEffect(() => {
     let live = true
-    // Listen before reading, so nothing written in between is missed; what
-    // arrives live is newer than what was read and wins the merge.
-    const stop = watchHunt((row) => {
-      if (!live) return
-      if (!known.current.has(row.id)) {
-        known.current.add(row.id)
-        if (row.active) setFresh((f) => new Set(f).add(row.id))
-      }
-      setListings((cur) => ({ status: 'ready', data: mergeListings(cur.status === 'ready' ? cur.data : [], [row]) }))
-    })
-    listHunt().then(
-      (rows) => {
+    let firstDone = false
+    // The first read is what was there when the panel opened. The channel
+    // only hears what is written after it joins, so each join (the first one
+    // and any after a dropped connection) reads again to fill the gap. Reads
+    // and live rows meet in mergeListings, where the newer copy of a listing
+    // wins whichever arrived last.
+    const read = (first: boolean) =>
+      listHunt().then(
+        (rows) => {
+          if (!live) return
+          const unseen = rows.filter((r) => !known.current.has(r.id)).map((r) => r.id)
+          for (const r of rows) known.current.add(r.id)
+          if (first) {
+            firstDone = true
+            // A change to an old listing can arrive live before this read
+            // does; it is not new, so it loses the badge here.
+            const wasThere = new Set(rows.map((r) => r.id))
+            setFresh((f) => new Set([...f].filter((id) => !wasThere.has(id))))
+          } else if (firstDone && unseen.length > 0) {
+            // Written while the channel was away: new to this visit.
+            setFresh((f) => new Set([...f, ...unseen]))
+          }
+          setListings((cur) => ({ status: 'ready', data: mergeListings(rows, cur.status === 'ready' ? cur.data : []) }))
+        },
+        (e: unknown) => {
+          // A failed read never takes away what is on screen. Only the first
+          // read reports, and only when there is nothing to show; a re-read
+          // that fails leaves the list as it was.
+          if (!live || !first) return
+          setListings((cur) => (cur.status === 'ready' ? cur : { status: 'error', error: messageOf(e) }))
+        },
+      )
+    const stop = watchHunt(
+      (row) => {
         if (!live) return
-        for (const r of rows) known.current.add(r.id)
-        setListings((cur) => ({ status: 'ready', data: mergeListings(rows, cur.status === 'ready' ? cur.data : []) }))
+        if (!known.current.has(row.id)) {
+          known.current.add(row.id)
+          if (row.active) setFresh((f) => new Set(f).add(row.id))
+        }
+        setListings((cur) => ({ status: 'ready', data: mergeListings(cur.status === 'ready' ? cur.data : [], [row]) }))
       },
-      (e: unknown) => live && setListings({ status: 'error', error: messageOf(e) }),
+      () => void read(false),
     )
+    void read(true)
     return () => {
       live = false
       stop()
@@ -109,7 +136,9 @@ function HuntPanel() {
     () => ({ owns: (id) => account.copiesOf(id).length > 0, saved: (id) => account.isSaved(id) }),
     [account],
   )
-  const rows = listings.status === 'ready' ? listings.data : []
+  // Retired listings stay in the state, so a late copy of them cannot come
+  // back; they are only left out here.
+  const rows = listings.status === 'ready' ? visibleListings(listings.data) : []
   const shown = rows.filter((l) => matches(l, filters, shelf))
   const freshShown = shown.filter((l) => fresh.has(l.id)).length
 

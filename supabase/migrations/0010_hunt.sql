@@ -33,7 +33,9 @@ create table public.hunt_listings (
   first_seen_at timestamptz not null default now(),
   last_seen_at  timestamptz not null default now(),
   -- What the collector made of the title. Platforms follow the catalog's
-  -- rule, and game ids the catalog's id rule (0001), so the site can link them.
+  -- rule. Game ids are the catalog's ids as the collector matched them; only
+  -- their number is checked here, and an id the site does not know links to
+  -- its "not found" page.
   platform      text        check (platform ~ '^[a-z0-9]+$'),
   kind          text        not null default 'unknown'
                             check (kind in ('game', 'console', 'accessory', 'lot', 'unknown')),
@@ -53,7 +55,10 @@ create table public.hunt_listings (
   active        boolean     not null default true
 );
 
-create index hunt_listings_first_seen on public.hunt_listings (first_seen_at desc);
+-- Retired listings stay in the table (see the revoke below), so the index
+-- covers only the ones the panel reads.
+create index hunt_listings_active_first_seen on public.hunt_listings (first_seen_at desc)
+  where active;
 
 alter table public.hunt_members  enable row level security;
 alter table public.hunt_listings enable row level security;
@@ -62,6 +67,15 @@ alter table public.hunt_listings enable row level security;
 -- API roles get back exactly one thing, reading, and the policies narrow it.
 revoke all on table public.hunt_members, public.hunt_listings from public, anon, authenticated;
 grant select on table public.hunt_members, public.hunt_listings to authenticated;
+
+-- A listing is never deleted: the collector retires it with active = false.
+-- Realtime does not hold a delete to the select policy (Supabase documents
+-- that a delete carries only the key and goes to every subscriber of the
+-- table), so a delete would hand the listing's id to any signed-in visitor
+-- listening. Taking delete and truncate from the service role makes that a
+-- rule of the database, not a habit of the collector; the owner can still
+-- clean up from the SQL editor.
+revoke delete, truncate on table public.hunt_listings from service_role;
 
 -- The site asks "am I a member?" by reading its own row: nobody sees who else is.
 create policy "hunt members: select own" on public.hunt_members
@@ -80,6 +94,7 @@ grant execute on function public.is_hunter() to authenticated;
 create policy "hunt listings: select if member" on public.hunt_listings
   for select using ((select public.is_hunter()));
 
--- The panel updates live. Realtime checks the policy above for each
--- subscriber, so a non-member's subscription receives nothing.
+-- The panel updates live. Realtime checks the policy above for each insert
+-- and update and each subscriber, so a non-member's subscription receives
+-- none of them; deletes, the exception, cannot happen (see above).
 alter publication supabase_realtime add table public.hunt_listings;

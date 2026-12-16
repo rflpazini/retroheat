@@ -42,6 +42,8 @@ const auth = {
 
 /** The realtime channel the hunt panel opens: what it listened for, and the callback to drive it. */
 let heard: { filter: unknown; cb: (payload: { new: unknown }) => void } | null = null
+/** The status callback the last channel subscribed with, to say it joined, failed or closed. */
+let status: ((s: string) => void) | null = null
 const channel = (name: string) => {
   const ch = {
     on: (type: string, filter: unknown, cb: (payload: { new: unknown }) => void) => {
@@ -49,7 +51,11 @@ const channel = (name: string) => {
       heard = { filter, cb }
       return ch
     },
-    subscribe: () => (calls.push({ kind: 'subscribe', name, args: [] }), ch),
+    subscribe: (cb?: (s: string) => void) => {
+      calls.push({ kind: 'subscribe', name, args: [] })
+      status = cb ?? null
+      return ch
+    },
   }
   return ch
 }
@@ -168,7 +174,7 @@ describe('the Supabase backend', () => {
     expect(calls.some((c) => c.kind === 'upsert' && c.name === 'barcode_requests')).toBe(true)
   })
 
-  it('asks is_hunter, and takes any failure as not a member', async () => {
+  it('asks is_hunter, takes a store without it as not a member, and any other failure as no answer', async () => {
     const b = await backend()
     next = { data: true, error: null }
     expect(await b.isHunter()).toBe(true)
@@ -177,6 +183,9 @@ describe('the Supabase backend', () => {
     expect(await b.isHunter()).toBe(false)
     next = { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.is_hunter without parameters' } }
     expect(await b.isHunter()).toBe(false)
+    // Not a no: the caller may ask again rather than hide the panel.
+    next = { data: null, error: { message: 'Failed to fetch' } }
+    await expect(b.isHunter()).rejects.toThrow(/Failed to fetch/)
   })
 
   it('reads the active hunt listings newest first, and hears every one written after', async () => {
@@ -194,14 +203,32 @@ describe('the Supabase backend', () => {
     await expect(b.listHunt()).rejects.toThrow(/permission denied/)
 
     const rows: unknown[] = []
-    const stop = b.watchHunt((r) => rows.push(r))
+    let joins = 0
+    const stop = b.watchHunt(
+      (r) => rows.push(r),
+      () => (joins += 1),
+    )
     expect(heard?.filter).toEqual({ event: '*', schema: 'public', table: 'hunt_listings' })
     heard!.cb({ new: listed })
     // A delete carries no row: nothing to show.
     heard!.cb({ new: {} })
     expect(rows).toEqual([listed])
+    // Each join, the first and any after a dropped connection, is announced;
+    // a failure to join is not.
+    expect(joins).toBe(0)
+    status!('SUBSCRIBED')
+    status!('CHANNEL_ERROR')
+    status!('SUBSCRIBED')
+    expect(joins).toBe(2)
     stop()
     expect(calls.at(-1)).toEqual({ kind: 'removeChannel', name: 'realtime', args: [] })
+
+    // A panel opened again gets a channel of its own, not the one leaving.
+    b.watchHunt(() => {})()
+    const topics = calls.filter((c) => c.kind === 'subscribe').map((c) => c.name)
+    expect(topics).toHaveLength(2)
+    expect(new Set(topics).size).toBe(2)
+    expect(topics.every((t) => t.startsWith('hunt-listings'))).toBe(true)
   })
 
   it('stops a write when nobody is signed in, and says why a call failed', async () => {

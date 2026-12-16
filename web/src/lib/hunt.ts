@@ -117,15 +117,31 @@ export const HUNT_LIMIT = 500
 const newestFirst = (a: HuntListing, b: HuntListing) =>
   b.first_seen_at.localeCompare(a.first_seen_at) || a.id.localeCompare(b.id)
 
+const seenAt = (l: HuntListing) => Date.parse(l.last_seen_at)
+
 /**
- * Folds rows that arrived live into the list: a listing seen again replaces
- * its row (a new price, or no longer active), a new one goes in by when it
- * was first seen, and inactive ones leave.
+ * Folds incoming rows into the held ones, newest first. A row replaces the
+ * one held for the same listing unless the held one was seen later; on a
+ * tie the incoming row wins, because retiring a listing changes nothing but
+ * `active`. Retired rows stay in the list, so a read taken before they were
+ * retired cannot bring them back: the page shows visibleListings.
+ *
+ * Reads go in as `held` and what arrived live as `incoming`, so live wins
+ * every tie and loses only to a read that saw the listing later.
  */
-export function mergeListings(list: HuntListing[], incoming: HuntListing[]): HuntListing[] {
-  const byId = new Map(list.map((l) => [l.id, l]))
-  for (const l of incoming) byId.set(l.id, l)
-  return [...byId.values()].filter((l) => l.active).sort(newestFirst).slice(0, HUNT_LIMIT)
+export function mergeListings(held: HuntListing[], incoming: HuntListing[]): HuntListing[] {
+  const byId = new Map(held.map((l) => [l.id, l]))
+  for (const l of incoming) {
+    const cur = byId.get(l.id)
+    if (cur && seenAt(cur) > seenAt(l)) continue
+    byId.set(l.id, l)
+  }
+  return [...byId.values()].sort(newestFirst)
+}
+
+/** The listings the page shows: the active ones, newest first, at most HUNT_LIMIT. */
+export function visibleListings(list: HuntListing[]): HuntListing[] {
+  return list.filter((l) => l.active).slice(0, HUNT_LIMIT)
 }
 
 /** How long ago a listing was first seen, short and in Portuguese. */

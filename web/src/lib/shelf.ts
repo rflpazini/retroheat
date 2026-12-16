@@ -196,12 +196,21 @@ export interface ShelfBackend {
   /** Saves the sharing choices; a name someone else holds is refused with "That name is taken." */
   saveProfile(p: Profile): Promise<void>
   deleteAccount(): Promise<void>
-  /** Whether the signed-in person may open the hunt panel (migration 0010); false on a store without it. */
+  /**
+   * Whether the signed-in person may open the hunt panel (migration 0010);
+   * false on a store without it. Any other failure, a dropped connection
+   * say, is no answer and rejects.
+   */
   isHunter(): Promise<boolean>
   /** The hunt panel's active listings, newest first, at most HUNT_LIMIT. A non-member gets none. */
   listHunt(): Promise<HuntListing[]>
-  /** Calls back with every listing the collector writes or changes from now on; returns the unsubscribe. */
-  watchHunt(onRow: (row: HuntListing) => void): () => void
+  /**
+   * Calls back with every listing the collector writes or changes once the
+   * subscription is live, and calls onLive each time it goes live (again,
+   * after a reconnect): what was written before that is only in the table,
+   * so the caller reads it then. Returns the unsubscribe.
+   */
+  watchHunt(onRow: (row: HuntListing) => void, onLive?: () => void): () => void
 }
 
 export interface ShelfLine {

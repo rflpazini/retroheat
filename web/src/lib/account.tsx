@@ -122,8 +122,8 @@ export interface Account {
   hunter: boolean | null
   /** The hunt panel's active listings, newest first; throws with the store's words. */
   listHunt: () => Promise<HuntListing[]>
-  /** Hears every listing the collector writes from now on; returns the unsubscribe. */
-  watchHunt: (onRow: (row: HuntListing) => void) => () => void
+  /** Hears every listing the collector writes from now on, and onLive each time that starts; returns the unsubscribe. */
+  watchHunt: (onRow: (row: HuntListing) => void, onLive?: () => void) => () => void
 }
 
 /** What a write is refused with on a store that predates copies. */
@@ -203,6 +203,8 @@ export function messageOf(e: unknown): string {
 const RETURN_KEY = 'retroheat-auth-return'
 const SESSION_KEY = 'retroheat-auth'
 const AUTH_PARAMS = ['code', 'error', 'error_code', 'error_description']
+/** How long a failed "am I in the hunt panel?" waits before it is asked again, once. */
+const HUNT_RETRY_MS = 1500
 
 /**
  * Whether the SDK must load on arrival: only when a session may exist or the
@@ -482,24 +484,37 @@ function AccountState({
   }, [userId])
 
   // Membership of the hunt panel is asked once per person, quietly: a store
-  // without 0010, or any failure, leaves the panel hidden and says nothing.
-  // The answer names whom it is about, so a second account never inherits it.
+  // without 0010 answers no and the panel stays hidden, saying nothing. A
+  // failure is not an answer, so it is asked once more before the panel
+  // stays hidden for the visit. The answer names whom it is about, so a
+  // second account never inherits it.
   const [huntAnswer, setHuntAnswer] = useState<{ user: string; yes: boolean } | null>(null)
   useEffect(() => {
     const b = ref.current
     if (!userId || !b) return
     let cancelled = false
-    b.isHunter().then(
-      (yes) => !cancelled && setHuntAnswer({ user: userId, yes }),
-      () => !cancelled && setHuntAnswer({ user: userId, yes: false }),
-    )
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const ask = (again: boolean) =>
+      b.isHunter().then(
+        (yes) => !cancelled && setHuntAnswer({ user: userId, yes }),
+        () => {
+          if (cancelled) return
+          if (again) retry = setTimeout(() => ask(false), HUNT_RETRY_MS)
+          else setHuntAnswer({ user: userId, yes: false })
+        },
+      )
+    void ask(true)
     return () => {
       cancelled = true
+      clearTimeout(retry)
     }
   }, [userId])
   const listHunt = useCallback(async () => (await ensure()).listHunt(), [ensure])
   // The panel only opens for a member, by which time the backend is loaded.
-  const watchHunt = useCallback((onRow: (row: HuntListing) => void) => ref.current?.watchHunt(onRow) ?? (() => {}), [])
+  const watchHunt = useCallback(
+    (onRow: (row: HuntListing) => void, onLive?: () => void) => ref.current?.watchHunt(onRow, onLive) ?? (() => {}),
+    [],
+  )
   const hunter = status !== 'signed-in' ? false : huntAnswer?.user === userId ? huntAnswer.yes : null
 
   // Every good state of the lists goes to disk; a state served from disk does not.

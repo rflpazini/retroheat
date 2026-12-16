@@ -71,6 +71,9 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
     return id
   }
 
+  // Numbers the hunt panel's realtime channels, so no two share a topic.
+  let huntChannels = 0
+
   const check = (error: ApiError | null) => {
     if (error) throw new Error(explainError(error))
   }
@@ -292,10 +295,13 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       await client.auth.signOut()
     },
     async isHunter() {
-      // A store without 0010 has no such function: the panel stays hidden,
-      // and nobody else is told it exists.
       const { data, error } = await retryOnClockSkew(() => client.rpc('is_hunter'))
-      return !error && data === true
+      // A store without 0010 has no such function (PostgREST's PGRST202): the
+      // panel stays hidden, and nobody else is told it exists. Any other
+      // failure is not an answer, and the caller may ask again.
+      if (error?.code === 'PGRST202' || error?.code === '42883') return false
+      check(error)
+      return data === true
     },
     async listHunt() {
       const { data, error } = await retryOnClockSkew(() =>
@@ -309,17 +315,29 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       check(error)
       return (data ?? []) as HuntListing[]
     },
-    watchHunt(onRow) {
-      // Realtime holds each change to the select policy, so only a member
-      // hears anything. A delete carries no row and is skipped: the collector
-      // retires a listing by marking it inactive, which arrives as an update.
+    watchHunt(onRow, onLive) {
+      // Realtime holds each insert and update to the select policy, so only a
+      // member hears anything. A delete carries no row and is skipped; 0010
+      // takes delete away from the collector, which retires a listing by
+      // marking it inactive, and that arrives as an update.
+      //
+      // A topic of its own each time: the client hands back an existing
+      // channel with the same topic, and one still leaving (the panel closed
+      // and opened again quickly) would swallow the new subscription.
+      huntChannels += 1
       const channel = client
-        .channel('hunt-listings')
+        .channel(`hunt-listings-${huntChannels}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'hunt_listings' }, (payload) => {
           const row = payload.new as Partial<HuntListing> | null
           if (row && typeof row.id === 'string') onRow(row as HuntListing)
         })
-        .subscribe()
+        .subscribe((status) => {
+          // Changes flow only after the join, here and after every reconnect;
+          // whatever was written before it is in the table, so read it now.
+          // A channel that fails to join only means no live updates: the
+          // page keeps what it read.
+          if (status === 'SUBSCRIBED') onLive?.()
+        })
       return () => {
         void client.removeChannel(channel)
       }
