@@ -1,5 +1,6 @@
 import type { AuthEvent, AuthUser, BarcodePair, CodeRow, CollectionItem, CopyPatch, LookupRefusal, NewCopy, Profile, SavedGame, ShelfBackend } from '@/lib/shelf'
 import { LookupRefused, onShelf } from '@/lib/shelf'
+import type { HuntListing } from '@/lib/hunt'
 
 export interface MemoryState {
   user: AuthUser | null
@@ -26,6 +27,12 @@ export interface MemoryState {
   deleted: boolean
   /** Simulates the browser coming back from the provider signed in. */
   completeSignIn(user: AuthUser): void
+  /** The hunt listings in the store (migration 0010), by id. */
+  hunt: Map<string, HuntListing>
+  /** How many pages are listening for hunt listings right now. */
+  huntWatchers: number
+  /** Writes a listing the way the collector would; members listening hear it. */
+  pushHunt(row: HuntListing): void
 }
 
 export const testUser: AuthUser = {
@@ -57,6 +64,14 @@ export function memoryBackend(
     codes?: CodeRow[]
     /** Refuse every lookup for this reason, or ('fail') fail it like a dropped connection. */
     lookup?: LookupRefusal | 'fail'
+    /** The user ids let into the hunt panel. */
+    hunters?: string[]
+    /** The hunt listings already in the store. */
+    hunt?: HuntListing[]
+    /** Answer like a store without migration 0010: is_hunter fails. */
+    noHunt?: boolean
+    /** Hold listHunt's answer, taken when asked, until this settles: a read still on the wire. */
+    huntHold?: Promise<void>
   } = {},
 ): { backend: ShelfBackend; state: MemoryState } {
   const listeners = new Set<(user: AuthUser | null, event: AuthEvent) => void>()
@@ -98,10 +113,19 @@ export function memoryBackend(
       state.user = user
       emit('signed-in')
     },
+    hunt: new Map((seed.hunt ?? []).map((l) => [l.id, l])),
+    huntWatchers: 0,
+    pushHunt(row) {
+      state.hunt.set(row.id, row)
+      // The select policy: only a member hears it.
+      if (isHunter()) for (const w of huntWatchers) w(row)
+    },
   }
   const requireUser = () => {
     if (!state.user) throw new Error('Sign in first')
   }
+  const isHunter = () => state.user !== null && (seed.hunters ?? []).includes(state.user.id)
+  const huntWatchers = new Set<(row: HuntListing) => void>()
 
   const backend: ShelfBackend = {
     getUser: async () => state.user,
@@ -224,6 +248,27 @@ export function memoryBackend(
       state.profile = null
       state.user = null
       emit('signed-out')
+    },
+    async isHunter() {
+      if (seed.noHunt) throw new Error('Could not find the function public.is_hunter without parameters')
+      return isHunter()
+    },
+    async listHunt() {
+      // RLS answers a non-member with no rows, not with an error.
+      if (!isHunter()) return []
+      const rows = [...state.hunt.values()]
+        .filter((l) => l.active)
+        .sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at))
+      await seed.huntHold
+      return rows
+    },
+    watchHunt(onRow) {
+      huntWatchers.add(onRow)
+      state.huntWatchers = huntWatchers.size
+      return () => {
+        huntWatchers.delete(onRow)
+        state.huntWatchers = huntWatchers.size
+      }
     },
   }
   return { backend, state }

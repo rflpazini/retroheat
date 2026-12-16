@@ -23,6 +23,8 @@ const Collection = lazy(() =>
 const PriceCheck = lazy(() =>
   importFresh(() => import('@/pages/PriceCheck')).then((m) => ({ default: m.PriceCheck })),
 )
+// The hunt panel, for the few people let in (migration 0010).
+const Hunt = lazy(() => importFresh(() => import('@/pages/Hunt')).then((m) => ({ default: m.Hunt })))
 const PublicShelf = lazy(() =>
   importFresh(() => import('@/pages/PublicShelf')).then((m) => ({ default: m.PublicShelf })),
 )
@@ -75,6 +77,14 @@ const router = createHashRouter([
         element: (
           <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
             <PriceCheck />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'caca',
+        element: (
+          <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+            <Hunt />
           </Suspense>
         ),
       },

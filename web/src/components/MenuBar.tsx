@@ -89,6 +89,7 @@ export function MenuBar({
         'separator',
         { label: 'Open Trending', onSelect: () => navigate('/') },
         { label: 'Price Check', onSelect: () => navigate('/check') },
+        ...(account.hunter ? [{ label: 'Open Caça', onSelect: () => navigate('/caca') }] : []),
         ...shelfItems,
         ...fileItems,
         'separator',

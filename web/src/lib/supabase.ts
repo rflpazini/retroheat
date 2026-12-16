@@ -14,6 +14,7 @@ import {
   type ShelfBackend,
 } from '@/lib/shelf'
 import type { Condition, Edition } from '@/lib/types'
+import { HUNT_LIMIT, type HuntListing } from '@/lib/hunt'
 import type { Region } from '@/lib/region'
 
 export function supabaseEnv(): { url: string; anonKey: string } | null {
@@ -289,6 +290,39 @@ export async function loadSupabaseBackend(): Promise<ShelfBackend> {
       const { error } = await retryOnClockSkew(() => client.rpc('delete_my_account'))
       check(error)
       await client.auth.signOut()
+    },
+    async isHunter() {
+      // A store without 0010 has no such function: the panel stays hidden,
+      // and nobody else is told it exists.
+      const { data, error } = await retryOnClockSkew(() => client.rpc('is_hunter'))
+      return !error && data === true
+    },
+    async listHunt() {
+      const { data, error } = await retryOnClockSkew(() =>
+        client
+          .from('hunt_listings')
+          .select('*')
+          .eq('active', true)
+          .order('first_seen_at', { ascending: false })
+          .limit(HUNT_LIMIT),
+      )
+      check(error)
+      return (data ?? []) as HuntListing[]
+    },
+    watchHunt(onRow) {
+      // Realtime holds each change to the select policy, so only a member
+      // hears anything. A delete carries no row and is skipped: the collector
+      // retires a listing by marking it inactive, which arrives as an update.
+      const channel = client
+        .channel('hunt-listings')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'hunt_listings' }, (payload) => {
+          const row = payload.new as Partial<HuntListing> | null
+          if (row && typeof row.id === 'string') onRow(row as HuntListing)
+        })
+        .subscribe()
+      return () => {
+        void client.removeChannel(channel)
+      }
     },
   }
 }

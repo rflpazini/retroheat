@@ -40,9 +40,25 @@ const auth = {
   signOut: async () => (calls.push({ kind: 'signOut', name: 'auth', args: [] }), { error: null }),
 }
 
+/** The realtime channel the hunt panel opens: what it listened for, and the callback to drive it. */
+let heard: { filter: unknown; cb: (payload: { new: unknown }) => void } | null = null
+const channel = (name: string) => {
+  const ch = {
+    on: (type: string, filter: unknown, cb: (payload: { new: unknown }) => void) => {
+      calls.push({ kind: 'on', name, args: [type, filter] })
+      heard = { filter, cb }
+      return ch
+    },
+    subscribe: () => (calls.push({ kind: 'subscribe', name, args: [] }), ch),
+  }
+  return ch
+}
+
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     auth,
+    channel,
+    removeChannel: async () => calls.push({ kind: 'removeChannel', name: 'realtime', args: [] }),
     from: (table: string) => builder(table),
     rpc: (name: string, args?: unknown) => {
       calls.push({ kind: 'rpc', name, args: [args] })
@@ -150,6 +166,42 @@ describe('the Supabase backend', () => {
     const tables = new Set(calls.filter((c) => c.kind === 'from' || c.name !== 'auth').map((c) => c.name))
     expect([...tables].sort()).toEqual(['barcode_reports', 'barcode_requests', 'collection_items', 'delete_my_account', 'profiles', 'saved_games'])
     expect(calls.some((c) => c.kind === 'upsert' && c.name === 'barcode_requests')).toBe(true)
+  })
+
+  it('asks is_hunter, and takes any failure as not a member', async () => {
+    const b = await backend()
+    next = { data: true, error: null }
+    expect(await b.isHunter()).toBe(true)
+    expect(calls).toEqual([{ kind: 'rpc', name: 'is_hunter', args: [undefined] }])
+    next = { data: false, error: null }
+    expect(await b.isHunter()).toBe(false)
+    next = { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.is_hunter without parameters' } }
+    expect(await b.isHunter()).toBe(false)
+  })
+
+  it('reads the active hunt listings newest first, and hears every one written after', async () => {
+    const b = await backend()
+    const listed = { id: 'olx:1', title: 'Test Kart 64' }
+    next = { data: [listed], error: null }
+    expect(await b.listHunt()).toEqual([listed])
+    expect(calls.filter((c) => c.name === 'hunt_listings')).toEqual([
+      { kind: 'select', name: 'hunt_listings', args: ['*'] },
+      { kind: 'eq', name: 'hunt_listings', args: ['active', true] },
+      { kind: 'order', name: 'hunt_listings', args: ['first_seen_at', { ascending: false }] },
+      { kind: 'limit', name: 'hunt_listings', args: [500] },
+    ])
+    next = { data: null, error: { message: 'permission denied for table hunt_listings' } }
+    await expect(b.listHunt()).rejects.toThrow(/permission denied/)
+
+    const rows: unknown[] = []
+    const stop = b.watchHunt((r) => rows.push(r))
+    expect(heard?.filter).toEqual({ event: '*', schema: 'public', table: 'hunt_listings' })
+    heard!.cb({ new: listed })
+    // A delete carries no row: nothing to show.
+    heard!.cb({ new: {} })
+    expect(rows).toEqual([listed])
+    stop()
+    expect(calls.at(-1)).toEqual({ kind: 'removeChannel', name: 'realtime', args: [] })
   })
 
   it('stops a write when nobody is signed in, and says why a call failed', async () => {
