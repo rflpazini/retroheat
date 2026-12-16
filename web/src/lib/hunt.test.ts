@@ -167,6 +167,13 @@ describe('the words on a row', () => {
     expect(reasonText('copy:paralela')).toBe('cópia? “paralela”')
     expect(reasonText('original:playtronic')).toBe('original: “playtronic”')
     expect(reasonText('lot:3 jogos')).toBe('lote: 3 jogos')
+    // A piece, merchandise or a broken item: the collector gives these no
+    // reference and never rings for them, and the row says why.
+    expect(reasonText('part:manual')).toBe('peça: manual')
+    expect(reasonText('part:sem o jogo')).toBe('peça: sem o jogo')
+    expect(reasonText('merch:camiseta')).toBe('produto: camiseta')
+    expect(reasonText('broken:não liga')).toBe('defeito: “não liga”')
+    expect(reasonText('broken:defeito')).toBe('com defeito')
     expect(reasonText('free text')).toBe('free text')
     expect(reasonText('other:thing')).toBe('other:thing')
   })

@@ -193,6 +193,14 @@ export function reasonText(reason: string): string {
       return `original: “${word}”`
     case 'lot':
       return `lote: ${word}`
+    // Not the game itself, or not working: the collector gives these no
+    // reference and never rings for them.
+    case 'part':
+      return `peça: ${word}`
+    case 'merch':
+      return `produto: ${word}`
+    case 'broken':
+      return word === 'defeito' ? 'com defeito' : `defeito: “${word}”`
     default:
       return reason
   }
