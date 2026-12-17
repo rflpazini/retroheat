@@ -17,6 +17,7 @@ import {
 import { isAuthEnabled, loadSupabaseBackend } from '@/lib/supabase'
 import type { Region } from '@/lib/region'
 import type { Condition, Edition } from '@/lib/types'
+import type { HuntListing } from '@/lib/hunt'
 
 export type AccountStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in'
 
@@ -113,6 +114,16 @@ export interface Account {
   error: string | null
   /** Why the last sign-in redirect failed, e.g. a magic link opened in another browser. */
   signInError: string | null
+  /**
+   * Whether the signed-in person is let into the hunt panel (migration 0010):
+   * null while the store is still being asked, false for everyone else and
+   * on a store without it.
+   */
+  hunter: boolean | null
+  /** The hunt panel's active listings, newest first; throws with the store's words. */
+  listHunt: () => Promise<HuntListing[]>
+  /** Hears every listing the collector writes from now on, and onLive each time that starts; returns the unsubscribe. */
+  watchHunt: (onRow: (row: HuntListing) => void, onLive?: () => void) => () => void
 }
 
 /** What a write is refused with on a store that predates copies. */
@@ -171,6 +182,9 @@ const disabled: Account = {
   offline: null,
   error: null,
   signInError: null,
+  hunter: false,
+  listHunt: async () => [],
+  watchHunt: () => () => {},
 }
 
 const AccountContext = createContext<Account>(disabled)
@@ -189,6 +203,8 @@ export function messageOf(e: unknown): string {
 const RETURN_KEY = 'retroheat-auth-return'
 const SESSION_KEY = 'retroheat-auth'
 const AUTH_PARAMS = ['code', 'error', 'error_code', 'error_description']
+/** How long a failed "am I in the hunt panel?" waits before it is asked again, once. */
+const HUNT_RETRY_MS = 1500
 
 /**
  * Whether the SDK must load on arrival: only when a session may exist or the
@@ -466,6 +482,40 @@ function AccountState({
       cancelled = true
     }
   }, [userId])
+
+  // Membership of the hunt panel is asked once per person, quietly: a store
+  // without 0010 answers no and the panel stays hidden, saying nothing. A
+  // failure is not an answer, so it is asked once more before the panel
+  // stays hidden for the visit. The answer names whom it is about, so a
+  // second account never inherits it.
+  const [huntAnswer, setHuntAnswer] = useState<{ user: string; yes: boolean } | null>(null)
+  useEffect(() => {
+    const b = ref.current
+    if (!userId || !b) return
+    let cancelled = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const ask = (again: boolean) =>
+      b.isHunter().then(
+        (yes) => !cancelled && setHuntAnswer({ user: userId, yes }),
+        () => {
+          if (cancelled) return
+          if (again) retry = setTimeout(() => ask(false), HUNT_RETRY_MS)
+          else setHuntAnswer({ user: userId, yes: false })
+        },
+      )
+    void ask(true)
+    return () => {
+      cancelled = true
+      clearTimeout(retry)
+    }
+  }, [userId])
+  const listHunt = useCallback(async () => (await ensure()).listHunt(), [ensure])
+  // The panel only opens for a member, by which time the backend is loaded.
+  const watchHunt = useCallback(
+    (onRow: (row: HuntListing) => void, onLive?: () => void) => ref.current?.watchHunt(onRow, onLive) ?? (() => {}),
+    [],
+  )
+  const hunter = status !== 'signed-in' ? false : huntAnswer?.user === userId ? huntAnswer.yes : null
 
   // Every good state of the lists goes to disk; a state served from disk does not.
   useEffect(() => {
@@ -889,6 +939,9 @@ function AccountState({
       offline,
       error,
       signInError,
+      hunter,
+      listHunt,
+      watchHunt,
     }
   }, [
     status,
@@ -929,6 +982,9 @@ function AccountState({
     offline,
     error,
     signInError,
+    hunter,
+    listHunt,
+    watchHunt,
   ])
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>

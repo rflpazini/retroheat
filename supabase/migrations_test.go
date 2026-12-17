@@ -184,3 +184,90 @@ func quoted(values []string) string {
 	}
 	return strings.Join(q, ", ")
 }
+
+const hunt0010 = "0010_hunt.sql"
+
+// The hunt panel is invite-only: both tables keep RLS on, the API roles get
+// back reading and nothing else, and the only doors are the two policies
+// below. A stray grant here would let any signed-in visitor write listings
+// or add themselves as a member.
+func TestTheHuntTablesOpenOnlyToMembers(t *testing.T) {
+	t.Parallel()
+	sql := sqlOnly(readMigration(t, hunt0010))
+	var tables []string
+	for _, m := range createTable.FindAllStringSubmatch(sql, -1) {
+		tables = append(tables, m[1])
+	}
+	want := []string{"hunt_members", "hunt_listings"}
+	if !slices.Equal(tables, want) {
+		t.Fatalf("tables = %v, want %v", tables, want)
+	}
+	flat := ws.ReplaceAllString(sql, " ")
+	for _, table := range tables {
+		if !strings.Contains(flat, "alter table public."+table+" enable row level security;") {
+			t.Errorf("%s: row level security is not enabled", table)
+		}
+	}
+	const tableList = "public.hunt_members, public.hunt_listings"
+	revoke := strings.Index(flat, "revoke all on table "+tableList+" from public, anon, authenticated;")
+	grant := strings.Index(flat, "grant select on table "+tableList+" to authenticated;")
+	switch {
+	case revoke < 0:
+		t.Error("privileges not revoked from public, anon and authenticated")
+	case grant < 0:
+		t.Error("select not granted to authenticated")
+	case grant < revoke:
+		t.Error("select granted before the revoke")
+	}
+	// Every grant in the file, whatever its form ("on table x", "on x", "on
+	// all tables in schema public"), is one of these two and nothing else.
+	// CI runs only this test, not supabase/tests, so it must catch a stray
+	// grant on its own.
+	grants := regexp.MustCompile(`\bgrant\s[^;]*;`).FindAllString(flat, -1)
+	wantGrants := []string{
+		"grant select on table " + tableList + " to authenticated;",
+		"grant execute on function public.is_hunter() to authenticated;",
+	}
+	if !slices.Equal(grants, wantGrants) {
+		t.Errorf("grants = %q, want only %q", grants, wantGrants)
+	}
+	for _, banned := range []string{"disable row level security", "alter default privileges"} {
+		if strings.Contains(flat, banned) {
+			t.Errorf("the migration must not %s", banned)
+		}
+	}
+	// Realtime sends a delete to every subscriber, member or not, so the
+	// collector, the only writer, must not be able to delete a listing.
+	if !strings.Contains(flat, "revoke delete, truncate on table public.hunt_listings from service_role;") {
+		t.Error("delete and truncate on hunt_listings not revoked from service_role")
+	}
+	policies := regexp.MustCompile(`create policy "[^"]*" on public\.(\w+) for (\w+) using \(([^;]*)\);`).FindAllStringSubmatch(flat, -1)
+	wantPolicies := [][3]string{
+		{"hunt_members", "select", "auth.uid() = user_id"},
+		{"hunt_listings", "select", "(select public.is_hunter())"},
+	}
+	if len(policies) != len(wantPolicies) || strings.Count(flat, "create policy") != len(wantPolicies) {
+		t.Fatalf("policies = %v, want %v", policies, wantPolicies)
+	}
+	for i, p := range policies {
+		if got := [3]string{p[1], p[2], p[3]}; got != wantPolicies[i] {
+			t.Errorf("policy %d = %v, want %v", i, got, wantPolicies[i])
+		}
+	}
+	m := createFunction.FindAllStringSubmatch(sql, -1)
+	if len(m) != 1 || m[0][1] != "is_hunter" || m[0][2] != "" {
+		t.Fatalf("functions = %v, want only is_hunter()", m)
+	}
+	head := ws.ReplaceAllString(m[0][3], " ")
+	if !strings.Contains(head, " stable security definer set search_path = ''") {
+		t.Errorf("is_hunter: must be stable security definer with an empty search_path, got %q", head)
+	}
+	fnRevoke := strings.Index(flat, "revoke execute on function public.is_hunter() from public, anon, authenticated;")
+	fnGrant := strings.Index(flat, "grant execute on function public.is_hunter() to authenticated;")
+	if fnRevoke < 0 || fnGrant < fnRevoke {
+		t.Error("is_hunter: execute must be revoked from every API role, then granted to authenticated only")
+	}
+	if !strings.Contains(flat, "alter publication supabase_realtime add table public.hunt_listings;") {
+		t.Error("hunt_listings is not in the realtime publication")
+	}
+}

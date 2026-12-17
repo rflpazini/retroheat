@@ -1,5 +1,6 @@
 import type { AuthEvent, AuthUser, BarcodePair, CodeRow, CollectionItem, CopyPatch, LookupRefusal, NewCopy, Profile, SavedGame, ShelfBackend } from '@/lib/shelf'
 import { LookupRefused, onShelf } from '@/lib/shelf'
+import type { HuntListing } from '@/lib/hunt'
 
 export interface MemoryState {
   user: AuthUser | null
@@ -26,6 +27,14 @@ export interface MemoryState {
   deleted: boolean
   /** Simulates the browser coming back from the provider signed in. */
   completeSignIn(user: AuthUser): void
+  /** The hunt listings in the store (migration 0010), by id. */
+  hunt: Map<string, HuntListing>
+  /** How many pages are listening for hunt listings right now, joined or not. */
+  huntWatchers: number
+  /** How many of them have joined, and so hear what is written. */
+  huntLive: number
+  /** Writes a listing the way the collector would; members listening hear it. */
+  pushHunt(row: HuntListing): void
 }
 
 export const testUser: AuthUser = {
@@ -57,6 +66,20 @@ export function memoryBackend(
     codes?: CodeRow[]
     /** Refuse every lookup for this reason, or ('fail') fail it like a dropped connection. */
     lookup?: LookupRefusal | 'fail'
+    /** The user ids let into the hunt panel. */
+    hunters?: string[]
+    /** The hunt listings already in the store. */
+    hunt?: HuntListing[]
+    /** Answer like a store without migration 0010: there is no is_hunter, so nobody is a member. */
+    noHunt?: boolean
+    /** Fail this many is_hunter calls like a dropped connection before answering. */
+    huntFlaky?: number
+    /** Hold listHunt's answer, taken when asked, until this settles: a read still on the wire. */
+    huntHold?: Promise<void>
+    /** Fail every listHunt like a dropped connection, once any hold settles. */
+    huntReadFail?: boolean
+    /** Hold every watcher's join until this settles: writes before it are not heard. */
+    huntJoin?: Promise<void>
   } = {},
 ): { backend: ShelfBackend; state: MemoryState } {
   const listeners = new Set<(user: AuthUser | null, event: AuthEvent) => void>()
@@ -98,9 +121,25 @@ export function memoryBackend(
       state.user = user
       emit('signed-in')
     },
+    hunt: new Map((seed.hunt ?? []).map((l) => [l.id, l])),
+    huntWatchers: 0,
+    huntLive: 0,
+    pushHunt(row) {
+      state.hunt.set(row.id, row)
+      // The select policy: only a member hears it, and only once joined.
+      if (isHunter()) for (const w of huntJoined) w(row)
+    },
   }
   const requireUser = () => {
     if (!state.user) throw new Error('Sign in first')
+  }
+  const isHunter = () => state.user !== null && (seed.hunters ?? []).includes(state.user.id)
+  const huntWatchers = new Set<(row: HuntListing) => void>()
+  const huntJoined = new Set<(row: HuntListing) => void>()
+  let huntFlaky = seed.huntFlaky ?? 0
+  const countWatchers = () => {
+    state.huntWatchers = huntWatchers.size
+    state.huntLive = huntJoined.size
   }
 
   const backend: ShelfBackend = {
@@ -224,6 +263,41 @@ export function memoryBackend(
       state.profile = null
       state.user = null
       emit('signed-out')
+    },
+    async isHunter() {
+      if (seed.noHunt) return false
+      if (huntFlaky > 0) {
+        huntFlaky -= 1
+        throw new Error('Failed to fetch')
+      }
+      return isHunter()
+    },
+    async listHunt() {
+      // RLS answers a non-member with no rows, not with an error.
+      if (!isHunter()) return []
+      const rows = [...state.hunt.values()]
+        .filter((l) => l.active)
+        .sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at))
+      await seed.huntHold
+      if (seed.huntReadFail) throw new Error('Failed to fetch')
+      return rows
+    },
+    watchHunt(onRow, onLive) {
+      // Like Realtime: subscribing returns at once, and changes flow only
+      // after the join, which is announced.
+      huntWatchers.add(onRow)
+      countWatchers()
+      void Promise.resolve(seed.huntJoin).then(() => {
+        if (!huntWatchers.has(onRow)) return
+        huntJoined.add(onRow)
+        countWatchers()
+        onLive?.()
+      })
+      return () => {
+        huntWatchers.delete(onRow)
+        huntJoined.delete(onRow)
+        countWatchers()
+      }
     },
   }
   return { backend, state }

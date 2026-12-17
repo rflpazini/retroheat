@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bookmark, Disc3, HardDrive, Info, Library, Menu, Monitor, ScanBarcode, TrendingUp } from 'lucide-react'
+import { Bookmark, Crosshair, Disc3, HardDrive, Info, Library, Menu, Monitor, ScanBarcode, TrendingUp } from 'lucide-react'
 import { ConsoleIcon } from '@/components/ConsoleIcon'
 import { MenuBar } from '@/components/MenuBar'
 import { BootScreen } from '@/components/BootScreen'
@@ -112,6 +112,12 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <ScanBarcode className="size-4 shrink-0" aria-hidden />
           Price check
         </NavLink>
+        {account.hunter && (
+          <NavLink to="/caca" className={navLink} onClick={onNavigate}>
+            <Crosshair className="size-4 shrink-0" aria-hidden />
+            Caça
+          </NavLink>
+        )}
 
         <p className="eyebrow px-1 pt-3 pb-1">C:\ Help</p>
         <NavLink to="/about" className={navLink} onClick={onNavigate}>
@@ -204,11 +210,15 @@ function Shell() {
   )
   useWedge(scanAnywhere, !account.scanOpen && location.pathname !== '/check')
 
+  // The hunt panel is named only to its members; anyone else gets the
+  // header any unknown address gets.
   const title =
-    titles[location.pathname] ??
-    (location.pathname.startsWith('/p/')
-      ? (PLATFORM_LABELS[location.pathname.slice(3) as keyof typeof PLATFORM_LABELS] ?? 'Board')
-      : 'Game')
+    location.pathname === '/caca' && account.hunter
+      ? 'Caça'
+      : (titles[location.pathname] ??
+        (location.pathname.startsWith('/p/')
+          ? (PLATFORM_LABELS[location.pathname.slice(3) as keyof typeof PLATFORM_LABELS] ?? 'Board')
+          : 'Game'))
 
   /*
     From the large breakpoint the desktop is one screen, as a desktop is: the
