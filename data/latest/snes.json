@@ -1,6 +1,6 @@
 {
  "platform": "snes",
- "as_of": "2026-12-17",
+ "as_of": "2026-12-18",
  "source": "ebay-browse",
  "price_kind": "asking",
  "games": [
@@ -11,11 +11,11 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 11040,
+     "median_cents": 11220,
      "mode_cents": 10000,
      "q1_cents": 10000,
      "q3_cents": 15444,
-     "n": 33
+     "n": 32
     },
     "cib": {
      "median_cents": 39999,
@@ -42,9 +42,11 @@
      10995,
      10999,
      10999,
+     11000,
      11000
     ],
     "cib": [
+     39999,
      39999,
      39999,
      39999,
@@ -68,7 +70,7 @@
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "chrono-trigger-snes",
@@ -77,22 +79,22 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 32750,
+     "median_cents": 32999,
      "mode_cents": 33000,
-     "q1_cents": 18200,
-     "q3_cents": 49950,
+     "q1_cents": 10450,
+     "q3_cents": 51000,
      "n": 32
     },
     "cib": {
-     "median_cents": 100000,
+     "median_cents": 102499,
      "mode_cents": 100000,
      "q1_cents": 85500,
      "q3_cents": 128000,
-     "n": 27
+     "n": 26
     }
    },
-   "pct_1d": 0,
-   "pct_7d": -2.23,
+   "pct_1d": 2.5,
+   "pct_7d": -6.73,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -108,7 +110,8 @@
      30999,
      30999,
      30999,
-     30999
+     30999,
+     31497
     ],
     "cib": [
      104999,
@@ -123,11 +126,12 @@
      109900,
      109900,
      109900,
-     107450
+     107450,
+     102499
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "earthbound-snes",
@@ -139,8 +143,8 @@
      "median_cents": 45000,
      "mode_cents": 45000,
      "q1_cents": 40000,
-     "q3_cents": 49999,
-     "n": 34
+     "q3_cents": 49750,
+     "n": 32
     },
     "cib": {
      "median_cents": 319999,
@@ -167,6 +171,7 @@
      45000,
      45000,
      45000,
+     45000,
      45000
     ],
     "cib": [
@@ -182,11 +187,12 @@
      300000,
      300000,
      300000,
+     319999,
      319999
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "super-mario-world-snes",
@@ -198,12 +204,18 @@
      "median_cents": 1999,
      "mode_cents": 2000,
      "q1_cents": 1700,
-     "q3_cents": 2430,
-     "n": 169
+     "q3_cents": 2429,
+     "n": 166
+    },
+    "cib": {
+     "median_cents": 76225,
+     "q1_cents": 56499,
+     "q3_cents": 104725,
+     "n": 4
     }
    },
-   "pct_1d": 0,
-   "pct_7d": 0.2,
+   "pct_1d": null,
+   "pct_7d": null,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -219,11 +231,12 @@
      1995,
      1995,
      1999,
+     1999,
      1999
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "zelda-a-link-to-the-past-snes",
@@ -232,25 +245,26 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 5000,
+     "median_cents": 5100,
      "mode_cents": 5000,
-     "q1_cents": 4970,
+     "q1_cents": 4993,
      "q3_cents": 5999,
-     "n": 80
+     "n": 76
     },
     "cib": {
-     "median_cents": 29998,
+     "median_cents": 29983,
      "mode_cents": 30000,
      "q1_cents": 24999,
-     "q3_cents": 39750,
-     "n": 52
+     "q3_cents": 39500,
+     "n": 54
     }
    },
-   "pct_1d": 0,
+   "pct_1d": -0.05,
    "pct_7d": 0,
    "pct_30d": null,
    "sparks": {
     "loose": [
+     5000,
      5000,
      5000,
      5000,
@@ -278,11 +292,12 @@
      29998,
      29998,
      29998,
-     29998
+     29998,
+     29997
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "donkey-kong-country-snes",
@@ -295,17 +310,17 @@
      "mode_cents": 2000,
      "q1_cents": 1999,
      "q3_cents": 2500,
-     "n": 139
+     "n": 143
     },
     "cib": {
-     "median_cents": 9783,
+     "median_cents": 9995,
      "mode_cents": 10000,
-     "q1_cents": 7500,
+     "q1_cents": 7999,
      "q3_cents": 11999,
-     "n": 18
+     "n": 15
     }
    },
-   "pct_1d": -2.12,
+   "pct_1d": 2.17,
    "pct_7d": -0.04,
    "pct_30d": null,
    "sparks": {
@@ -322,7 +337,8 @@
      2200,
      2200,
      2200,
-     2200
+     2200,
+     2199
     ],
     "cib": [
      9601,
@@ -337,11 +353,12 @@
      9995,
      9995,
      9995,
+     9995,
      9995
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "final-fantasy-iii-snes",
@@ -350,22 +367,22 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 12999,
+     "median_cents": 12350,
      "mode_cents": 10000,
-     "q1_cents": 9999,
-     "q3_cents": 17500,
+     "q1_cents": 9997,
+     "q3_cents": 16499,
      "n": 35
     },
     "cib": {
      "median_cents": 36750,
-     "mode_cents": 35000,
+     "mode_cents": 40000,
      "q1_cents": 30750,
      "q3_cents": 47250,
      "n": 40
     }
    },
-   "pct_1d": 2.08,
-   "pct_7d": 0,
+   "pct_1d": 0,
+   "pct_7d": -2.7,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -381,6 +398,7 @@
      13000,
      13000,
      13000,
+     12999,
      12999
     ],
     "cib": [
@@ -396,11 +414,12 @@
      36000,
      36000,
      36000,
+     36000,
      36000
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "super-mario-rpg-snes",
@@ -409,11 +428,11 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 7275,
+     "median_cents": 7350,
      "mode_cents": 7000,
      "q1_cents": 6500,
      "q3_cents": 8998,
-     "n": 96
+     "n": 93
     },
     "cib": {
      "median_cents": 27000,
@@ -424,7 +443,7 @@
     }
    },
    "pct_1d": 0,
-   "pct_7d": -0.91,
+   "pct_7d": 2.86,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -440,7 +459,8 @@
      7000,
      7000,
      7000,
-     7100
+     7100,
+     7275
     ],
     "cib": [
      27497,
@@ -455,11 +475,12 @@
      26000,
      26000,
      26500,
+     27000,
      27000
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "mega-man-x-snes",
@@ -471,8 +492,8 @@
      "median_cents": 4499,
      "mode_cents": 4000,
      "q1_cents": 3999,
-     "q3_cents": 5413,
-     "n": 81
+     "q3_cents": 5497,
+     "n": 80
     },
     "cib": {
      "median_cents": 16250,
@@ -483,7 +504,7 @@
     }
    },
    "pct_1d": 0,
-   "pct_7d": -1.49,
+   "pct_7d": -1.52,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -491,6 +512,7 @@
      4495,
      4495,
      4497,
+     4499,
      4499,
      4499,
      4499,
@@ -514,11 +536,12 @@
      16500,
      16500,
      16500,
-     16500
+     16500,
+     16250
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "super-castlevania-iv-snes",
@@ -527,11 +550,11 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 8995,
+     "median_cents": 8999,
      "mode_cents": 10000,
-     "q1_cents": 6000,
-     "q3_cents": 12499,
-     "n": 27
+     "q1_cents": 6270,
+     "q3_cents": 12745,
+     "n": 25
     },
     "cib": {
      "median_cents": 22549,
@@ -542,7 +565,7 @@
     }
    },
    "pct_1d": 0,
-   "pct_7d": -2,
+   "pct_7d": 2.04,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -558,6 +581,7 @@
      8499,
      8747,
      8747,
+     8995,
      8995
     ],
     "cib": [
@@ -573,7 +597,8 @@
      22099,
      22099,
      22099,
-     22099
+     22099,
+     22549
     ],
     "new": [
      55369,
@@ -582,7 +607,7 @@
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "street-fighter-ii-turbo-snes",
@@ -591,10 +616,10 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 2495,
+     "median_cents": 2497,
      "mode_cents": 2000,
      "q1_cents": 1999,
-     "q3_cents": 2948,
+     "q3_cents": 2997,
      "n": 116
     },
     "cib": {
@@ -622,7 +647,8 @@
      2398,
      2398,
      2398,
-     2399
+     2399,
+     2495
     ],
     "cib": [
      8998,
@@ -637,11 +663,12 @@
      8999,
      8999,
      8998,
+     8998,
      8998
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   },
   {
    "id": "kirby-super-star-snes",
@@ -650,15 +677,15 @@
    "variant": "none",
    "prices": {
     "loose": {
-     "median_cents": 9450,
-     "mode_cents": 8000,
-     "q1_cents": 8000,
-     "q3_cents": 10050,
-     "n": 20
+     "median_cents": 9950,
+     "mode_cents": 10000,
+     "q1_cents": 8021,
+     "q3_cents": 10100,
+     "n": 18
     }
    },
-   "pct_1d": 0,
-   "pct_7d": 12.49,
+   "pct_1d": 5.29,
+   "pct_7d": 17.96,
    "pct_30d": null,
    "sparks": {
     "loose": [
@@ -674,11 +701,12 @@
      8996,
      8998,
      8998,
-     8999
+     8999,
+     9450
     ]
    },
    "stale": false,
-   "as_of": "2026-12-17"
+   "as_of": "2026-12-18"
   }
  ]
 }

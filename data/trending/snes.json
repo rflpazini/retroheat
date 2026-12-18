@@ -1,20 +1,20 @@
 {
  "board": "snes",
- "as_of": "2026-12-17",
+ "as_of": "2026-12-18",
  "entries": [
   {
    "id": "kirby-super-star-snes",
    "title": "Kirby Super Star",
    "platform": "snes",
    "headline_condition": "loose",
-   "price_cents": 9450,
+   "price_cents": 9950,
    "prices": {
-    "loose": 9450
+    "loose": 9950
    },
-   "pct_1d": 0,
-   "pct_7d": 12.49,
+   "pct_1d": 5.29,
+   "pct_7d": 17.96,
    "pct_30d": null,
-   "score": 12.49,
+   "score": 17.96,
    "spark": [
     8000,
     8000,
@@ -28,7 +28,8 @@
     8996,
     8998,
     8998,
-    8999
+    8999,
+    9450
    ]
   },
   {
@@ -58,96 +59,70 @@
     300000,
     300000,
     300000,
+    319999,
     319999
    ]
   },
   {
-   "id": "super-mario-world-snes",
-   "title": "Super Mario World",
+   "id": "super-mario-rpg-snes",
+   "title": "Super Mario RPG",
    "platform": "snes",
-   "headline_condition": "loose",
-   "price_cents": 1999,
+   "headline_condition": "cib",
+   "price_cents": 27000,
    "prices": {
-    "loose": 1999
+    "loose": 7350,
+    "cib": 27000
    },
    "pct_1d": 0,
-   "pct_7d": 0.2,
+   "pct_7d": 2.86,
    "pct_30d": null,
-   "score": 0.2,
+   "score": 2.86,
    "spark": [
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1995,
-    1999,
-    1999
+    27497,
+    27496,
+    27495,
+    27495,
+    27495,
+    27248,
+    26250,
+    26250,
+    26250,
+    26000,
+    26000,
+    26500,
+    27000,
+    27000
    ]
   },
   {
-   "id": "zelda-a-link-to-the-past-snes",
-   "title": "The Legend of Zelda: A Link to the Past",
+   "id": "super-castlevania-iv-snes",
+   "title": "Super Castlevania IV",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 29998,
+   "price_cents": 22549,
    "prices": {
-    "loose": 5000,
-    "cib": 29998
+    "loose": 8999,
+    "cib": 22549
    },
    "pct_1d": 0,
-   "pct_7d": 0,
+   "pct_7d": 2.04,
    "pct_30d": null,
-   "score": 0,
+   "score": 2.04,
    "spark": [
-    29900,
-    29950,
-    29999,
-    29967,
-    29997,
-    29997,
-    29997,
-    29997,
-    29998,
-    29998,
-    29998,
-    29998,
-    29998
-   ]
-  },
-  {
-   "id": "final-fantasy-iii-snes",
-   "title": "Final Fantasy III",
-   "platform": "snes",
-   "headline_condition": "cib",
-   "price_cents": 36750,
-   "prices": {
-    "loose": 12999,
-    "cib": 36750
-   },
-   "pct_1d": 2.08,
-   "pct_7d": 0,
-   "pct_30d": null,
-   "score": 0,
-   "spark": [
-    35021,
-    35021,
-    35021,
-    35266,
-    35511,
-    36000,
-    37000,
-    37000,
-    36000,
-    36000,
-    36000,
-    36000,
-    36000
+    22999,
+    22774,
+    22549,
+    22549,
+    22549,
+    22549,
+    22099,
+    22099,
+    22099,
+    22099,
+    22099,
+    22099,
+    22099,
+    22549
    ]
   },
   {
@@ -157,7 +132,7 @@
    "headline_condition": "cib",
    "price_cents": 39999,
    "prices": {
-    "loose": 11040,
+    "loose": 11220,
     "cib": 39999
    },
    "pct_1d": 0,
@@ -177,7 +152,39 @@
     39999,
     39999,
     39999,
+    39999,
     39999
+   ]
+  },
+  {
+   "id": "zelda-a-link-to-the-past-snes",
+   "title": "The Legend of Zelda: A Link to the Past",
+   "platform": "snes",
+   "headline_condition": "cib",
+   "price_cents": 29983,
+   "prices": {
+    "loose": 5100,
+    "cib": 29983
+   },
+   "pct_1d": -0.05,
+   "pct_7d": 0,
+   "pct_30d": null,
+   "score": 0,
+   "spark": [
+    29900,
+    29950,
+    29999,
+    29967,
+    29997,
+    29997,
+    29997,
+    29997,
+    29998,
+    29998,
+    29998,
+    29998,
+    29998,
+    29997
    ]
   },
   {
@@ -187,7 +194,7 @@
    "headline_condition": "cib",
    "price_cents": 8998,
    "prices": {
-    "loose": 2495,
+    "loose": 2497,
     "cib": 8998
    },
    "pct_1d": 0,
@@ -207,6 +214,7 @@
     8999,
     8999,
     8998,
+    8998,
     8998
    ]
   },
@@ -215,12 +223,12 @@
    "title": "Donkey Kong Country",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 9783,
+   "price_cents": 9995,
    "prices": {
     "loose": 2199,
-    "cib": 9783
+    "cib": 9995
    },
-   "pct_1d": -2.12,
+   "pct_1d": 2.17,
    "pct_7d": -0.04,
    "pct_30d": null,
    "score": -0.04,
@@ -237,37 +245,8 @@
     9995,
     9995,
     9995,
+    9995,
     9995
-   ]
-  },
-  {
-   "id": "super-mario-rpg-snes",
-   "title": "Super Mario RPG",
-   "platform": "snes",
-   "headline_condition": "cib",
-   "price_cents": 27000,
-   "prices": {
-    "loose": 7275,
-    "cib": 27000
-   },
-   "pct_1d": 0,
-   "pct_7d": -0.91,
-   "pct_30d": null,
-   "score": -0.91,
-   "spark": [
-    27497,
-    27496,
-    27495,
-    27495,
-    27495,
-    27248,
-    26250,
-    26250,
-    26250,
-    26000,
-    26000,
-    26500,
-    27000
    ]
   },
   {
@@ -281,9 +260,9 @@
     "cib": 16250
    },
    "pct_1d": 0,
-   "pct_7d": -1.49,
+   "pct_7d": -1.52,
    "pct_30d": null,
-   "score": -1.49,
+   "score": -1.52,
    "spark": [
     16999,
     16999,
@@ -297,37 +276,39 @@
     16500,
     16500,
     16500,
-    16500
+    16500,
+    16250
    ]
   },
   {
-   "id": "super-castlevania-iv-snes",
-   "title": "Super Castlevania IV",
+   "id": "final-fantasy-iii-snes",
+   "title": "Final Fantasy III",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 22549,
+   "price_cents": 36750,
    "prices": {
-    "loose": 8995,
-    "cib": 22549
+    "loose": 12350,
+    "cib": 36750
    },
    "pct_1d": 0,
-   "pct_7d": -2,
+   "pct_7d": -2.7,
    "pct_30d": null,
-   "score": -2,
+   "score": -2.7,
    "spark": [
-    22999,
-    22774,
-    22549,
-    22549,
-    22549,
-    22549,
-    22099,
-    22099,
-    22099,
-    22099,
-    22099,
-    22099,
-    22099
+    35021,
+    35021,
+    35021,
+    35266,
+    35511,
+    36000,
+    37000,
+    37000,
+    36000,
+    36000,
+    36000,
+    36000,
+    36000,
+    36000
    ]
   },
   {
@@ -335,15 +316,15 @@
    "title": "Chrono Trigger",
    "platform": "snes",
    "headline_condition": "cib",
-   "price_cents": 100000,
+   "price_cents": 102499,
    "prices": {
-    "loose": 32750,
-    "cib": 100000
+    "loose": 32999,
+    "cib": 102499
    },
-   "pct_1d": 0,
-   "pct_7d": -2.23,
+   "pct_1d": 2.5,
+   "pct_7d": -6.73,
    "pct_30d": null,
-   "score": -2.23,
+   "score": -6.73,
    "spark": [
     104999,
     104999,
@@ -357,7 +338,8 @@
     109900,
     109900,
     109900,
-    107450
+    107450,
+    102499
    ]
   }
  ]
